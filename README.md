@@ -2,19 +2,6 @@
 
 Static D3 frontend prototype for analyzing custom intersectional groups across recommender model runs.
 
-## Run the UI
-
-From this folder:
-
-```powershell
-& "C:\Users\Raphael\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe" server.mjs
-```
-
-Then open:
-
-```text
-http://127.0.0.1:5177/
-```
 
 The app first tries `http://127.0.0.1:8000/api/experiments/{dataset}`. If that API is not running, it loads bundled `babyLFM1k` raw files from `data/babyLFM1k/`.
 
