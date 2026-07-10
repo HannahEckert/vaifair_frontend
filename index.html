@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VISTA Model Run Studio</title>
+    <link rel="stylesheet" href="./src/styles.css">
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div>
+            <h1>VISTA</h1>
+            <p>Model run studio</p>
+          </div>
+        </div>
+
+        <div class="metric-strip">
+          <div><span id="metricUsers">-</span><small>users in focus</small></div>
+          <div><span id="metricRuns">-</span><small>runs</small></div>
+          <div><span id="metricNdcg">-</span><small>latest NDCG@10</small></div>
+          <div><span id="metricBias">-</span><small>latest drift</small></div>
+        </div>
+
+        <div class="sidebar-panels">
+          <section class="panel compact group-panel">
+            <div class="panel-title">
+              <span class="title-with-icon"><svg class="panel-icon group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Group Builder</span>
+            </div>
+            <label>
+              Group name
+              <input id="groupNameInput" type="text" value="Group A">
+            </label>
+            <div class="control-grid">
+              <label>
+                Gender
+                <select id="groupGenderSelect">
+                  <option value="any">Any</option>
+                  <option value="f">Female users</option>
+                  <option value="m">Male users</option>
+                  <option value="o">Other gender</option>
+                </select>
+              </label>
+              <label>
+                Color
+                <input id="groupColorInput" type="color" value="#2f6f9f">
+              </label>
+            </div>
+            <label>
+              Countries
+              <input id="groupCountryInput" type="text" placeholder="Type code or country name, e.g. Spain">
+              <div id="countrySuggestions" class="suggestions"></div>
+            </label>
+            <div class="control-grid">
+              <label>
+                Min age
+                <input id="groupAgeMinInput" type="number" min="0" max="100" placeholder="any">
+              </label>
+              <label>
+                Max age
+                <input id="groupAgeMaxInput" type="number" min="0" max="100" placeholder="any">
+              </label>
+            </div>
+            <button id="addGroupButton" class="secondary">Add group</button>
+            <button id="addBrushedGroupButton" class="secondary" disabled>Add brushed users</button>
+            <div id="groupList" class="group-list"></div>
+          </section>
+
+          <section class="panel compact run-panel">
+            <div class="panel-title">
+              <span class="title-with-icon"><svg class="panel-icon run-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5L7 4.5Z"/></svg>Run Control</span>
+              <span id="apiStatus" class="status-pill">sample data</span>
+            </div>
+            <label>
+              Dataset
+              <select id="datasetSelect">
+                <option value="babyLFM1k">babyLFM1k</option>
+              </select>
+            </label>
+            <select id="modelViewSelect" class="visually-hidden" aria-label="Model run"></select>
+            <div class="control-grid">
+              <label>
+                Runs
+                <input id="iterationInput" type="number" min="1" max="30" value="1">
+              </label>
+              <label>
+                Model
+                <select id="modelSelect">
+                  <option>BPR</option>
+                </select>
+              </label>
+            </div>
+            <label>
+              Choice model
+              <select id="choiceModelSelect">
+                <option value="consume_all">consume_all</option>
+                <option value="random">random</option>
+              </select>
+            </label>
+            <div class="run-divider"></div>
+            <label>
+              Intervention label
+              <input id="interventionNameInput" type="text" value="Exposure rebalancing">
+            </label>
+            <label>
+              Provider exposure weight
+              <div class="range-row">
+                <span>0</span>
+                <input id="exposureWeight" type="range" min="0" max="100" value="35">
+                <span>100</span>
+                <strong id="exposureWeightValue">35</strong>
+              </div>
+            </label>
+            <label>
+              Accuracy preservation
+              <div class="range-row">
+                <span>0</span>
+                <input id="accuracyWeight" type="range" min="0" max="100" value="70">
+                <span>100</span>
+                <strong id="accuracyWeightValue">70</strong>
+              </div>
+            </label>
+            <label>
+              Popularity dampening
+              <div class="range-row">
+                <span>0</span>
+                <input id="popularityWeight" type="range" min="0" max="100" value="25">
+                <span>100</span>
+                <strong id="popularityWeightValue">25</strong>
+              </div>
+            </label>
+            <button id="runLoopButton" class="primary">Create model run</button>
+            <button id="compareButton" class="view-switch" disabled>Compare models</button>
+            <div id="modelRunList" class="model-run-list"></div>
+          </section>
+        </div>
+      </aside>
+
+      <main class="workspace">
+        <section class="main-grid">
+          <article class="panel panel-group group-trajectory">
+            <div class="panel-title">
+              <span class="title-with-icon"><svg class="panel-icon group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Group trajectory braid</span>
+              <span class="hint">brush the timeline to filter every view</span>
+            </div>
+            <div id="trajectoryChart" class="chart xlarge"></div>
+          </article>
+
+          <article class="panel panel-group group-map">
+            <div class="panel-title">
+              <span class="title-with-icon"><svg class="panel-icon group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Group outcome map</span>
+              <span class="hint">circle size = users in group</span>
+            </div>
+            <div id="groupLens" class="chart short"></div>
+          </article>
+
+          <article class="panel panel-user user-sketch">
+            <div class="panel-title">
+              <span class="title-with-icon"><span class="panel-icon user-icon"></span>User group sketchpad</span>
+              <span class="hint">brush users, then add them as a group</span>
+            </div>
+            <div class="chart-toolbar">
+              <label>X <select id="sketchXSelect"></select></label>
+              <label>Y <select id="sketchYSelect"></select></label>
+              <span id="brushCount" class="hint">0 brushed</span>
+            </div>
+            <div id="userScatter" class="chart large"></div>
+          </article>
+
+          <article class="panel panel-provider provider-overview">
+            <div class="panel-title">
+              <span class="title-with-icon"><span class="panel-icon provider-icon"></span>Provider exposure field</span>
+              <span class="hint">neutral provider overview</span>
+            </div>
+            <div id="artistScatter" class="chart"></div>
+          </article>
+
+          <article class="panel panel-provider provider-ranks">
+            <div class="panel-title">
+              <span class="title-with-icon"><span class="panel-icon provider-icon"></span>Top-10 provider matrix</span>
+              <span class="hint">rank inside average and created groups</span>
+            </div>
+            <div id="providerGlyphs" class="chart"></div>
+          </article>
+
+          <article class="panel panel-group set-overlap">
+            <div class="panel-title">
+              <span class="title-with-icon"><svg class="panel-icon group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Group top-10 overlap</span>
+              <span class="hint">shared and group-specific recommendations</span>
+            </div>
+            <div class="chart-toolbar compact">
+              <label>Object <select id="overlapModeSelect">
+                <option value="artist">Artists</option>
+                <option value="song">Songs</option>
+              </select></label>
+            </div>
+            <div id="setOverlap" class="chart"></div>
+          </article>
+
+          <article class="panel panel-group group-bars" id="groupBarsPanel">
+            <div class="panel-title">
+              <span class="title-with-icon"><svg class="panel-icon group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Group metric bars</span>
+              <span class="hint">latest run, average plus created groups</span>
+            </div>
+            <div id="groupBars" class="chart"></div>
+          </article>
+
+          <article class="panel panel-user user-detail">
+            <div class="panel-title">
+              <span class="title-with-icon"><span class="panel-icon user-icon"></span>User drilldown</span>
+              <span id="selectedUserLabel" class="hint">select a point</span>
+            </div>
+            <div id="userPanel" class="user-panel"></div>
+          </article>
+        </section>
+      </main>
+    </div>
+
+    <div id="panelModal" class="panel-modal" aria-hidden="true">
+      <div class="panel-modal-backdrop" data-close-modal></div>
+      <div class="panel-modal-content">
+        <button class="panel-modal-close" type="button" data-close-modal aria-label="Close enlarged panel">x</button>
+        <div id="panelModalBody" class="panel-modal-body"></div>
+      </div>
+    </div>
+    <div id="tooltip" class="tooltip"></div>
+    <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+    <script src="./src/api.js"></script>
+    <script src="./src/app.js"></script>
+  </body>
+</html>
