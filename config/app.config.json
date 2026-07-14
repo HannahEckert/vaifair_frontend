@@ -1,0 +1,24 @@
+{
+  "backendBaseUrl": "http://127.0.0.1:8000",
+  "useServerProxy": true,
+  "endpoints": {
+    "touch": "/",
+    "runLoop": "/api/run-loop",
+    "experiment": "/api/experiments/{dataset}"
+  },
+  "defaults": {
+    "dataset": "babyLFM5k",
+    "model": "BPR",
+    "choice_model": "consume_all",
+    "config": "recbole_config_default.yaml",
+    "n": 2,
+    "artists_to_exclude": null
+  },
+  "options": {
+    "datasets": ["babyLFM5k", "babyLFM1k"],
+    "models": ["BPR"],
+    "choice_models": ["consume_all", "random"],
+    "configs": ["recbole_config_default.yaml"]
+  },
+  "sampleDataset": "babyLFM1k"
+}

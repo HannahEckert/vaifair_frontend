@@ -98,6 +98,16 @@
                 <option value="random">random</option>
               </select>
             </label>
+            <label>
+              Config file
+              <select id="configFileSelect">
+                <option value="recbole_config_default.yaml">recbole_config_default.yaml</option>
+              </select>
+            </label>
+            <label>
+              Exclude artists
+              <input id="artistsExcludeInput" type="text" placeholder="optional, comma-separated">
+            </label>
             <div class="run-divider"></div>
             <label>
               Intervention label
@@ -131,6 +141,7 @@
               </div>
             </label>
             <button id="runLoopButton" class="primary">Create model run</button>
+            <button id="touchBackendButton" class="secondary" type="button">Touch backend</button>
             <button id="compareButton" class="view-switch" disabled>Compare models</button>
             <div id="modelRunList" class="model-run-list"></div>
           </section>

@@ -46,6 +46,9 @@ const els = {
   runs: document.querySelector("#iterationInput"),
   model: document.querySelector("#modelSelect"),
   choiceModel: document.querySelector("#choiceModelSelect"),
+  configFile: document.querySelector("#configFileSelect"),
+  artistsExclude: document.querySelector("#artistsExcludeInput"),
+  touchBackend: document.querySelector("#touchBackendButton"),
   runLoop: document.querySelector("#runLoopButton"),
   compare: document.querySelector("#compareButton"),
   groupName: document.querySelector("#groupNameInput"),
@@ -226,6 +229,25 @@ function updateRangeLabels() {
 function updateBrushCount() {
   els.brushCount.textContent = `${state.brushedUserIds.size} brushed`;
   els.addBrushedGroup.disabled = state.brushedUserIds.size === 0;
+}
+
+function fillSelect(select, values, selected) {
+  select.innerHTML = values.map((value) => `<option value="${value}">${value}</option>`).join("");
+  select.value = values.includes(selected) ? selected : values[0];
+}
+
+function applyRuntimeConfig(config) {
+  fillSelect(els.dataset, config.options.datasets || [config.defaults.dataset], config.defaults.dataset);
+  fillSelect(els.model, config.options.models || [config.defaults.model], config.defaults.model);
+  fillSelect(els.choiceModel, config.options.choice_models || [config.defaults.choice_model], config.defaults.choice_model);
+  fillSelect(els.configFile, config.options.configs || [config.defaults.config], config.defaults.config);
+  els.runs.value = config.defaults.n ?? 2;
+  els.artistsExclude.value = Array.isArray(config.defaults.artists_to_exclude) ? config.defaults.artists_to_exclude.join(", ") : "";
+}
+
+function parseArtistsToExclude(raw) {
+  const values = raw.split(",").map((value) => value.trim()).filter(Boolean);
+  return values.length ? values : null;
 }
 
 function prepareModel(rawModel) {
@@ -1425,6 +1447,8 @@ function initializeSketchControls() {
 }
 
 async function boot() {
+  const config = await VistaApi.loadConfig();
+  applyRuntimeConfig(config);
   state.experiment = await VistaApi.loadExperiment(els.dataset.value);
   state.models = prepareModels(state.experiment.models);
   buildCountryOptions(state.models);
@@ -1441,6 +1465,18 @@ async function boot() {
 els.modelView.addEventListener("change", () => {
   state.activeModelId = els.modelView.value;
   state.selectedUser = null;
+  renderAll();
+});
+
+els.dataset.addEventListener("change", async () => {
+  els.apiStatus.textContent = "loading...";
+  state.experiment = await VistaApi.loadExperiment(els.dataset.value);
+  state.models = prepareModels(state.experiment.models);
+  buildCountryOptions(state.models);
+  state.activeModelId = state.models[0]?.id;
+  state.compare = false;
+  state.selectedUser = null;
+  els.apiStatus.textContent = state.experiment.source === "api" ? "api connected" : "sample data";
   renderAll();
 });
 
@@ -1481,20 +1517,20 @@ els.runLoop.addEventListener("click", async () => {
   els.runLoop.textContent = "Creating...";
   try {
     const payload = await VistaApi.runLoop({
-      dataset: els.dataset.value,
       n: num(els.runs.value, 1),
+      dataset: els.dataset.value,
       model: els.model.value,
       choice_model: els.choiceModel.value,
-      intervention: {
-        label: els.interventionName.value,
-        exposure_weight: num(els.exposureWeight.value) / 100,
-        accuracy_weight: num(els.accuracyWeight.value) / 100,
-        popularity_weight: num(els.popularityWeight.value) / 100,
-        groups: state.groups.filter((group) => group.id !== "all")
-      }
+      config: els.configFile.value,
+      artists_to_exclude: parseArtistsToExclude(els.artistsExclude.value)
     });
     if (payload.models) {
-      state.experiment = payload;
+      const returnedIds = new Set(payload.models.map((model) => model.id || model.label));
+      const existingIds = new Set((state.experiment?.models || []).map((model) => model.id || model.label));
+      const isSingleNewModel = payload.models.length === 1 && !existingIds.has([...returnedIds][0]);
+      state.experiment = isSingleNewModel
+        ? { ...payload, models: [...state.experiment.models, payload.models[0]] }
+        : payload;
     } else {
       state.experiment = await VistaApi.loadExperiment(els.dataset.value);
     }
@@ -1505,10 +1541,26 @@ els.runLoop.addEventListener("click", async () => {
     renderAll();
   } catch (error) {
     els.apiStatus.textContent = "api unavailable";
-    alert(`The REST API did not create a model run yet.\n\nExpected POST /api/run-loop to call run_loop.py with intervention parameters.\n\n${error.message}`);
+    alert(`The recommender backend did not create a model run yet.\n\nExpected POST dictionary:\n{ n, dataset, model, choice_model, config, artists_to_exclude }\n\n${error.message}`);
   } finally {
     els.runLoop.disabled = false;
     els.runLoop.textContent = "Create model run";
+  }
+});
+
+els.touchBackend.addEventListener("click", async () => {
+  els.touchBackend.disabled = true;
+  els.touchBackend.textContent = "Touching...";
+  try {
+    const result = await VistaApi.touchBackend();
+    els.apiStatus.textContent = result.ok ? "backend reachable" : "backend unavailable";
+    alert(`Backend touch ${result.ok ? "succeeded" : "failed"}\n${result.backendBaseUrl || ""}\nstatus: ${result.status ?? "unknown"}`);
+  } catch (error) {
+    els.apiStatus.textContent = "backend unavailable";
+    alert(`Backend touch failed.\n\n${error.message}`);
+  } finally {
+    els.touchBackend.disabled = false;
+    els.touchBackend.textContent = "Touch backend";
   }
 });
 

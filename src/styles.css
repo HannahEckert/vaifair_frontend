@@ -40,7 +40,7 @@ select {
 
 .app-shell {
   display: grid;
-  grid-template-columns: 420px minmax(700px, 1fr);
+  grid-template-columns: 560px minmax(700px, 1fr);
   height: 100vh;
   overflow: hidden;
 }
@@ -186,17 +186,11 @@ small {
   min-height: 0;
 }
 
-/* .sidebar-panels {
+.sidebar-panels {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
   min-height: 0;
-} */
-
-.sidebar-panels {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
 }
 
 .sidebar-panels .compact {
