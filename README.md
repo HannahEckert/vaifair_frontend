@@ -170,27 +170,3 @@ data/babyLFM1k/
 ```
 
 This is only for UI testing. The configured backend default remains `babyLFM5k`.
-
-## 9. Quick Troubleshooting
-
-If `Touch backend` fails:
-
-- Check that uvicorn is running on port `8000`.
-- Check `backendBaseUrl` in `config/app.config.json`.
-- Check `endpoints.touch`.
-
-If `Create model run` fails:
-
-- Check `endpoints.runLoop`.
-- Confirm the backend accepts the JSON body shown above.
-- Look at the backend terminal for the FastAPI error.
-
-If the UI opens but shows sample data:
-
-- The backend experiment-loading route did not answer successfully.
-- Either implement `GET /api/experiments/{dataset}` or continue using sample data until a model run is created.
-
-If the browser has CORS errors:
-
-- Keep `"useServerProxy": true`.
-- Open the UI through `http://127.0.0.1:5177/`, not by double-clicking `index.html`.
