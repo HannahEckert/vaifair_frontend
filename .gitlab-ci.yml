@@ -9,7 +9,7 @@ deploy:
     - mkdir "${HOME}/.ssh"
     - echo "${SSH_HOST_KEY}" > "${HOME}/.ssh/known_hosts"
     - ls -lar
-    - rsync -at --quiet --delete --delete-delay --delay-updates --chown=root:apache --exclude=_ --include=.well-known -e 'ssh -i id_rsa' index.html src "${SSH_USER_HOST_LOCATION1}"
-    - rsync -at --quiet --delete --delete-delay --delay-updates --chown=root:apache --exclude=_ --include=.well-known -e 'ssh -i id_rsa' index.html src "${SSH_USER_HOST_LOCATION2}"
+    - rsync -at --quiet --delete --delete-delay --delay-updates --chown=root:apache --exclude=_ --include=.well-known -e 'ssh -i id_rsa' index.html src data "${SSH_USER_HOST_LOCATION1}"
+    - rsync -at --quiet --delete --delete-delay --delay-updates --chown=root:apache --exclude=_ --include=.well-known -e 'ssh -i id_rsa' index.html src data "${SSH_USER_HOST_LOCATION2}"
   only:
     - main
