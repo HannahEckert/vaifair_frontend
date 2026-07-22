@@ -1,5 +1,5 @@
 {
-  "backendBaseUrl": "http://127.0.0.1:8000",
+  "backendBaseUrl": "https://vista-be.test.cp.jku.at",
   "useServerProxy": "auto",
   "endpoints": {
     "touch": "/",
