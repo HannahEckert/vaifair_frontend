@@ -26,7 +26,8 @@ const state = {
   atlasY: "gender",
   atlasRelativeEncoding: true,
   tourOpen: false,
-  tourStep: 0
+  tourStep: 0,
+  pendingRunCounter: 0
 };
 
 const palette = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#785EF0"];
@@ -648,12 +649,17 @@ function prepareModels(rawModels) {
   });
 }
 
+function completedModels() {
+  return state.models.filter((model) => !model.pending);
+}
+
 function activeModel() {
-  return state.models.find((model) => model.id === state.activeModelId) || state.models[0];
+  const models = completedModels();
+  return models.find((model) => model.id === state.activeModelId) || models[0] || state.models[0];
 }
 
 function visibleModels() {
-  return state.compare ? state.models : [activeModel()].filter(Boolean);
+  return state.compare ? completedModels() : [activeModel()].filter((model) => model && !model.pending);
 }
 
 function currentIterations(model) {
@@ -1065,6 +1071,7 @@ function focusUserGroup() {
 }
 
 function modelTabMeta(model) {
+  if (model?.pending) return `${model.status || "queued"} | waiting for backend`;
   const group = focusGroup();
   if (!model || !group) return "";
   const iteration = model.runIds.includes(state.selectedIteration) ? state.selectedIteration : latestIteration(model);
@@ -1119,7 +1126,7 @@ function userArtistRelationMetric(model, userGroup, iteration, artistNames = sel
 
 function updateModelControls() {
   els.modelView.innerHTML = "";
-  state.models.forEach((model, index) => {
+  completedModels().forEach((model, index) => {
     const option = document.createElement("option");
     option.value = model.id;
     option.textContent = `${model.runName || model.label || model.id} (${model.runIds.length} iterations)`;
@@ -1128,8 +1135,8 @@ function updateModelControls() {
   els.modelView.value = state.activeModelId;
   if (els.modelTabs) {
     els.modelTabs.innerHTML = state.models.map((model, index) => `
-      <button type="button" class="model-tab ${model.id === state.activeModelId ? "is-active" : ""}" data-model-tab="${model.id}" title="${model.runName || model.label || model.id}">
-        <span class="model-tab-name">${index === 0 ? "Initial" : (model.runName || model.label || `Model ${index + 1}`)}</span>
+      <button type="button" class="model-tab ${model.id === state.activeModelId ? "is-active" : ""} ${model.pending ? "is-pending" : ""}" data-model-tab="${model.id}" title="${model.runName || model.label || model.id}" ${model.pending ? "aria-busy=\"true\"" : ""}>
+        <span class="model-tab-name">${model.pending ? `<span class="tab-spinner" aria-hidden="true"></span>` : ""}${index === 0 ? "Initial" : (model.runName || model.label || `Model ${index + 1}`)}</span>
         <span class="model-tab-meta">${modelTabMeta(model)}</span>
       </button>
     `).join("") + `
@@ -1137,6 +1144,8 @@ function updateModelControls() {
     `;
     els.modelTabs.querySelectorAll("[data-model-tab]").forEach((button) => {
       button.addEventListener("click", () => {
+        const targetModel = state.models.find((model) => model.id === button.dataset.modelTab);
+        if (targetModel?.pending) return;
         state.activeModelId = button.dataset.modelTab;
         if (!activeModel().runIds.includes(state.selectedIteration)) state.selectedIteration = null;
         state.selectedArtistKeys.clear();
@@ -1151,13 +1160,15 @@ function updateModelControls() {
     });
   }
   els.modelRunList.innerHTML = state.models.map((model, index) => `
-    <button type="button" class="model-run-chip ${model.id === state.activeModelId ? "is-selected" : ""}" data-model-run="${model.id}">
+    <button type="button" class="model-run-chip ${model.id === state.activeModelId ? "is-selected" : ""} ${model.pending ? "is-pending" : ""}" data-model-run="${model.id}">
       <span class="swatch" style="background:${index === 0 ? colors.avg : palette[index % palette.length]}"></span>
-      <span><strong>${model.runName || model.label || model.id}</strong>${model.runIds.length} iterations</span>
+      <span><strong>${model.runName || model.label || model.id}</strong>${model.pending ? model.status || "queued" : `${model.runIds.length} iterations`}</span>
     </button>
   `).join("");
   els.modelRunList.querySelectorAll("[data-model-run]").forEach((button) => {
     button.addEventListener("click", () => {
+      const targetModel = state.models.find((model) => model.id === button.dataset.modelRun);
+      if (targetModel?.pending) return;
       state.activeModelId = button.dataset.modelRun;
       if (!activeModel().runIds.includes(state.selectedIteration)) state.selectedIteration = null;
       state.selectedArtistKeys.clear();
@@ -1165,10 +1176,10 @@ function updateModelControls() {
       renderAll();
     });
   });
-  els.compare.disabled = state.models.length < 2;
+  els.compare.disabled = completedModels().length < 2;
   els.compare.textContent = state.compare ? "Single model view" : "Compare models";
   els.compare.classList.toggle("is-active", state.compare);
-  els.compare.style.display = state.models.length < 2 ? "none" : "";
+  els.compare.style.display = completedModels().length < 2 ? "none" : "";
   if (els.runControlDrawer) {
     els.runControlDrawer.classList.toggle("is-open", state.runControlOpen);
     els.runControlDrawer.setAttribute("aria-hidden", state.runControlOpen ? "false" : "true");
@@ -3094,6 +3105,40 @@ function addArtistGroupFromCell(cell) {
   renderAll();
 }
 
+function createPendingModelTab(request) {
+  state.pendingRunCounter += 1;
+  const id = `pending-run-${Date.now()}-${state.pendingRunCounter}`;
+  const label = `${request.model || "Model"} intervention`;
+  const pendingModel = {
+    id,
+    label,
+    runName: label,
+    runIndex: state.models.length + 1,
+    pending: true,
+    status: "queued",
+    request,
+    runIds: []
+  };
+  state.models.push(pendingModel);
+  state.runControlOpen = false;
+  renderAll();
+  return id;
+}
+
+function updatePendingModelTab(id, status) {
+  const model = state.models.find((entry) => entry.id === id);
+  if (!model) return;
+  model.status = status?.status || model.status || "running";
+  if (status?.job_id) model.jobId = status.job_id;
+  updateModelControls();
+}
+
+function removePendingModelTab(id) {
+  state.models = state.models.filter((model) => model.id !== id);
+  if (state.activeModelId === id) state.activeModelId = completedModels()[0]?.id || null;
+  renderAll();
+}
+
 function clampTourStep() {
   state.tourStep = Math.max(0, Math.min(tourSteps.length - 1, state.tourStep));
 }
@@ -3394,14 +3439,21 @@ els.runLoop.addEventListener("click", async () => {
   els.runLoop.disabled = true;
   els.runLoop.textContent = "Running...";
   els.apiStatus.textContent = "run queued";
+  const request = {
+    n: num(els.runs.value, 1),
+    dataset: els.dataset.value,
+    model: els.model.value,
+    choice_model: els.choiceModel.value,
+    config: els.configFile.value,
+    artists_to_exclude: parseArtistsToExclude(els.artistsExclude.value)
+  };
+  const pendingId = createPendingModelTab(request);
   try {
-    const payload = await VistaApi.runLoop({
-      n: num(els.runs.value, 1),
-      dataset: els.dataset.value,
-      model: els.model.value,
-      choice_model: els.choiceModel.value,
-      config: els.configFile.value,
-      artists_to_exclude: parseArtistsToExclude(els.artistsExclude.value)
+    const payload = await VistaApi.runLoop(request, {
+      onStatus: (status) => {
+        updatePendingModelTab(pendingId, status);
+        els.apiStatus.textContent = status?.status ? `run ${status.status}` : "run running";
+      }
     });
     if (payload.models) {
       const returnedIds = new Set(payload.models.map((model) => model.id || model.label));
@@ -3422,6 +3474,7 @@ els.runLoop.addEventListener("click", async () => {
     els.apiStatus.textContent = "api connected";
     renderAll();
   } catch (error) {
+    removePendingModelTab(pendingId);
     els.apiStatus.textContent = "api unavailable";
     alert(`The recommender backend did not create a model run yet.\n\nExpected POST dictionary:\n{ n, dataset, model, choice_model, config, artists_to_exclude }\n\n${error.message}`);
   } finally {

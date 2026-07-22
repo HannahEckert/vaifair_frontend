@@ -166,15 +166,17 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  async function pollRun(job, request) {
+  async function pollRun(job, request, options = {}) {
     const jobId = job.job_id;
     if (!jobId) return normalizeExperiment(job, request.dataset);
     const maxPolls = Number(runtimeConfig.runPolling?.maxPolls || 720);
     const intervalMs = Number(runtimeConfig.runPolling?.intervalMs || 2500);
+    options.onStatus?.({ status: job.status || "queued", job_id: jobId });
     for (let attempt = 0; attempt < maxPolls; attempt += 1) {
       const response = await fetch(endpointUrl("runStatus", { job_id: jobId }), { cache: "no-store" });
       const payload = await response.json().catch(() => null);
       if (!response.ok) throw new Error(payload?.detail || payload?.error || `Run status failed (${response.status})`);
+      options.onStatus?.(payload);
       if (payload.status === "completed") {
         const experiment = normalizeExperiment(payload.results || payload, request.dataset);
         if (!experiment?.models?.length) throw new Error("Run completed but returned no model data.");
@@ -211,7 +213,7 @@
     return payload;
   }
 
-  async function runLoop(payload) {
+  async function runLoop(payload, options = {}) {
     const request = {
       n: Number(payload.n ?? runtimeConfig.defaults.n),
       dataset: payload.dataset || runtimeConfig.defaults.dataset,
@@ -227,7 +229,7 @@
     });
     if (!response.ok) throw new Error(await responseError(response, "Run request failed"));
     const responsePayload = await response.json();
-    if (responsePayload.job_id || responsePayload.status_url) return pollRun(responsePayload, request);
+    if (responsePayload.job_id || responsePayload.status_url) return pollRun(responsePayload, request, options);
     return normalizeExperiment(responsePayload, request.dataset);
   }
 

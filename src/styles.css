@@ -100,11 +100,36 @@ select {
   z-index: 2;
 }
 
+.model-tab.is-pending {
+  border-color: rgba(47, 111, 159, 0.3);
+  background: rgba(255, 255, 255, 0.66);
+  color: var(--muted);
+  cursor: progress;
+}
+
 .model-tab-name {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.tab-spinner {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border: 2px solid rgba(47, 111, 159, 0.2);
+  border-top-color: var(--blue);
+  border-radius: 999px;
+  animation: tab-spin 820ms linear infinite;
+}
+
+@keyframes tab-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .model-tab-meta {
