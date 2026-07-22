@@ -31,10 +31,11 @@ The important part is:
 ```json
 {
   "backendBaseUrl": "http://127.0.0.1:8000",
-  "useServerProxy": true,
+  "useServerProxy": "auto",
   "endpoints": {
     "touch": "/",
-    "runLoop": "/api/run-loop",
+    "runLoop": "/runs",
+    "runStatus": "/runs/{job_id}",
     "experiment": "/api/experiments/{dataset}"
   }
 }
@@ -42,7 +43,7 @@ The important part is:
 
 Use `backendBaseUrl` for the backend domain and port.
 
-Use `endpoints.runLoop` for the backend route that starts a new model run.
+Use `endpoints.runLoop` for the backend route that starts a new model run. The current backend returns a `job_id`, so `endpoints.runStatus` is used to poll until the job is completed.
 
 Use `endpoints.experiment` only if the backend provides a route for loading existing experiment data.
 
@@ -50,15 +51,20 @@ Use `endpoints.touch` for a small health-check route. `/` is fine if the backend
 
 ## 3. How the Proxy Works
 
-With `"useServerProxy": true`, the browser only talks to the local UI server. The UI server forwards requests to the backend.
+With `"useServerProxy": "auto"`, local development uses the Node UI proxy, while deployed/static hosting calls the configured backend URL directly.
+
+For local development, the browser only talks to the local UI server. The UI server forwards requests to the backend.
 
 | Browser calls | Node server forwards to |
 | --- | --- |
 | `GET /ui-api/touch` | `{backendBaseUrl}{endpoints.touch}` |
 | `POST /ui-api/run-loop` | `{backendBaseUrl}{endpoints.runLoop}` |
+| `GET /ui-api/runs/{job_id}` | `{backendBaseUrl}{endpoints.runStatus}` |
 | `GET /ui-api/experiments/babyLFM5k` | `{backendBaseUrl}/api/experiments/babyLFM5k` |
 
 This avoids browser CORS problems and keeps the backend URL in one config file.
+
+For deployed static hosting, make sure `backendBaseUrl` points to the real FastAPI backend or to the same origin if `/runs` is reverse-proxied there. If it still points to `127.0.0.1`, the browser cannot reach the server-side backend from another machine.
 
 ## 4. Start the UI
 

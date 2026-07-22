@@ -1,9 +1,10 @@
 {
   "backendBaseUrl": "http://127.0.0.1:8000",
-  "useServerProxy": true,
+  "useServerProxy": "auto",
   "endpoints": {
     "touch": "/",
-    "runLoop": "/api/run-loop",
+    "runLoop": "/runs",
+    "runStatus": "/runs/{job_id}",
     "experiment": "/api/experiments/{dataset}"
   },
   "defaults": {

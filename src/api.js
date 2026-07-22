@@ -1,10 +1,11 @@
 (function () {
   const fallbackConfig = {
     backendBaseUrl: "http://127.0.0.1:8000",
-    useServerProxy: true,
+    useServerProxy: "auto",
     endpoints: {
       touch: "/",
-      runLoop: "/api/run-loop",
+      runLoop: "/runs",
+      runStatus: "/runs/{job_id}",
       experiment: "/api/experiments/{dataset}"
     },
     defaults: {
@@ -25,6 +26,26 @@
   };
 
   let runtimeConfig = fallbackConfig;
+
+  function isLocalHost() {
+    return ["localhost", "127.0.0.1", ""].includes(window.location.hostname);
+  }
+
+  function configuredBackendBaseUrl() {
+    const raw = runtimeConfig.backendBaseUrl || window.location.origin;
+    try {
+      const url = new URL(raw, window.location.origin);
+      const isLocalBackend = ["localhost", "127.0.0.1"].includes(url.hostname);
+      return isLocalBackend && !isLocalHost() ? window.location.origin : url.toString();
+    } catch (error) {
+      return window.location.origin;
+    }
+  }
+
+  function shouldUseServerProxy() {
+    if (runtimeConfig.useServerProxy === "auto") return isLocalHost();
+    return runtimeConfig.useServerProxy === true;
+  }
 
   function mergeConfig(config) {
     return {
@@ -49,13 +70,29 @@
   }
 
   function endpointUrl(name, params = {}) {
-    if (runtimeConfig.useServerProxy) {
+    if (shouldUseServerProxy()) {
       if (name === "touch") return "/ui-api/touch";
       if (name === "runLoop") return "/ui-api/run-loop";
+      if (name === "runStatus") return `/ui-api/runs/${encodeURIComponent(params.job_id)}`;
       if (name === "experiment") return `/ui-api/experiments/${encodeURIComponent(params.dataset)}`;
     }
     const path = runtimeConfig.endpoints[name].replace("{dataset}", encodeURIComponent(params.dataset || ""));
-    return new URL(path, runtimeConfig.backendBaseUrl).toString();
+    return new URL(path.replace("{job_id}", encodeURIComponent(params.job_id || "")), configuredBackendBaseUrl()).toString();
+  }
+
+  async function responseError(response, fallback) {
+    const text = await response.text().catch(() => "");
+    const contentType = response.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      try {
+        const payload = JSON.parse(text);
+        return payload.detail || payload.error || fallback;
+      } catch (error) {
+        return fallback;
+      }
+    }
+    const looksLikeHtml = text.trim().startsWith("<");
+    return `${fallback} (${response.status}) at ${response.url}${looksLikeHtml ? ". The server returned an HTML page, so the frontend is probably pointing to the static site instead of the FastAPI backend." : ""}`;
   }
 
   async function fetchDelimited(path, delimiter = ",") {
@@ -105,6 +142,7 @@
 
   function normalizeExperiment(payload, fallbackDataset) {
     if (!payload) return null;
+    if (payload.results) return normalizeExperiment(payload.results, payload.parameters?.dataset || fallbackDataset);
     if (payload.models) return { source: "api", ...payload };
     if (payload.demographics && payload.tracks && payload.trainingInteractions && payload.runs) {
       return {
@@ -124,6 +162,32 @@
     return { source: "api", dataset: payload.dataset || fallbackDataset, models: [payload] };
   }
 
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function pollRun(job, request) {
+    const jobId = job.job_id;
+    if (!jobId) return normalizeExperiment(job, request.dataset);
+    const maxPolls = Number(runtimeConfig.runPolling?.maxPolls || 720);
+    const intervalMs = Number(runtimeConfig.runPolling?.intervalMs || 2500);
+    for (let attempt = 0; attempt < maxPolls; attempt += 1) {
+      const response = await fetch(endpointUrl("runStatus", { job_id: jobId }), { cache: "no-store" });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.detail || payload?.error || `Run status failed (${response.status})`);
+      if (payload.status === "completed") {
+        const experiment = normalizeExperiment(payload.results || payload, request.dataset);
+        if (!experiment?.models?.length) throw new Error("Run completed but returned no model data.");
+        return experiment;
+      }
+      if (payload.status === "failed") {
+        throw new Error(payload.error || payload.stderr || "Backend run failed.");
+      }
+      await sleep(intervalMs);
+    }
+    throw new Error(`Run ${jobId} did not finish before the polling timeout.`);
+  }
+
   async function loadExperiment(dataset) {
     try {
       const response = await fetch(endpointUrl("experiment", { dataset }));
@@ -138,8 +202,12 @@
 
   async function touchBackend() {
     const response = await fetch(endpointUrl("touch"));
+    const contentType = response.headers.get("content-type") || "";
+    if (!response.ok) throw new Error(await responseError(response, "Backend touch failed"));
+    if (!contentType.includes("application/json")) {
+      throw new Error(`Backend touch returned non-JSON content at ${response.url}. Check backendBaseUrl in config/app.config.json.`);
+    }
     const payload = await response.json().catch(() => ({ ok: response.ok, status: response.status }));
-    if (!response.ok) throw new Error(payload.error || `Backend touch failed (${response.status})`);
     return payload;
   }
 
@@ -157,8 +225,10 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(request)
     });
-    if (!response.ok) throw new Error(await response.text());
-    return normalizeExperiment(await response.json(), request.dataset);
+    if (!response.ok) throw new Error(await responseError(response, "Run request failed"));
+    const responsePayload = await response.json();
+    if (responsePayload.job_id || responsePayload.status_url) return pollRun(responsePayload, request);
+    return normalizeExperiment(responsePayload, request.dataset);
   }
 
   window.VistaApi = { loadConfig, loadExperiment, runLoop, touchBackend };
