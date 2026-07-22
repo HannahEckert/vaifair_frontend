@@ -10,6 +10,7 @@
     <div class="app-shell">
       <header class="topbar">
         <div class="brand">
+          <span class="vista-mark" aria-hidden="true"></span>
           <div>
             <h1>VISTA</h1>
             <p>Model run studio</p>
@@ -91,10 +92,6 @@
               <input id="groupCountryInput" type="text" placeholder="Type code or country name, e.g. Spain">
               <div id="countrySuggestions" class="suggestions"></div>
             </label>
-            <label>
-              Language
-              <input id="groupLanguageInput" type="text" placeholder="optional language code or label">
-            </label>
             <div class="control-grid hidden-for-artist">
               <label>
                 Min age
@@ -140,6 +137,10 @@
               </span>
             </div>
             <div class="chart-toolbar atlas-controls">
+              <label>Target Focus <select id="targetDistributionSelect">
+                <option value="training" selected>Train</option>
+                <option value="catalog">Catalog</option>
+              </select></label>
               <label>X <select id="atlasXDimensionSelect">
                 <option value="country" selected>Artist country</option>
                 <option value="region">Region</option>
@@ -169,10 +170,6 @@
                 <strong>i</strong>
                 <span class="atlas-info-popover">Proportional gap = (recommendation exposure share - selected target share) / selected target share. Positive values mean the group receives more recommendation exposure than expected from the Train or Catalog baseline; negative values mean under-exposure. The three mini-bars are scaled inside each cell.</span>
               </span>
-              <label>Target <select id="targetDistributionSelect">
-                <option value="training" selected>Train</option>
-                <option value="catalog">Catalog</option>
-              </select></label>
             </div>
             <div id="groupLens" class="chart short"></div>
           </article>
@@ -249,10 +246,6 @@
             <input id="userGroupCountryInput" type="text" placeholder="Type code or country name, e.g. Spain">
             <div id="userCountrySuggestions" class="suggestions"></div>
           </label>
-          <label>
-            Language
-            <input id="userLanguageInput" type="text" placeholder="optional language code or label">
-          </label>
           <div class="control-grid">
             <label>
               Min age
@@ -272,8 +265,8 @@
           <section class="user-grid">
             <article class="panel user-artist-bars">
               <div class="panel-title">
-                <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>User group exposure overview</span>
-                <span class="hint">user cohorts only; point size is normalized cumulative exposure</span>
+                <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>Artist x user exposure matrix</span>
+                <span class="hint">artist color, user pattern; point size uses log exposure</span>
               </div>
               <div id="userArtistExposureChart" class="chart"></div>
             </article>

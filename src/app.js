@@ -215,6 +215,10 @@ function exposureRadiusScale(maxValue, range = [3, 12]) {
   return d3.scaleSqrt().domain([0, Math.max(0.00001, maxValue || 0)]).range(range);
 }
 
+function logExposureRadiusScale(maxValue, range = [3, 12]) {
+  return d3.scaleLog().domain([0.0001, Math.max(0.00011, maxValue || 0)]).range(range).clamp(true);
+}
+
 function cleanId(value) {
   return String(value);
 }
@@ -1265,6 +1269,7 @@ function isInteractiveClickTarget(target) {
     ".iteration-band",
     ".artist-atlas-cell",
     ".artist-cell",
+    ".user-artist-cell",
     ".user-relation-bar",
     ".user-outcome-dot",
     ".user-evolution-line",
@@ -1362,12 +1367,21 @@ function focusUserGroup() {
 function modelTabMeta(model) {
   if (model?.pending) return `${model.status || "queued"} | waiting for backend`;
   const group = focusGroup();
+  const userGroup = focusUserGroup();
   if (!model || !group) return "";
   const iteration = model.runIds.includes(state.selectedIteration) ? state.selectedIteration : latestIteration(model);
   const metric = artistRepresentationMetric(model, group, iteration);
   const groupName = group.label || group.name || "Artists";
-  const shortGroup = groupName.length > 18 ? `${groupName.slice(0, 16)}...` : groupName;
-  return `${shortGroup} | iteration ${iteration} | ${d3.format(",")(metric.artists)} artists | ${d3.format("+.1%")(targetGap(metric))} bias`;
+  const userName = userGroup?.name || "All users";
+  const shortGroup = groupName.length > 13 ? `${groupName.slice(0, 12)}.` : groupName;
+  const shortUser = userName.length > 12 ? `${userName.slice(0, 11)}.` : userName;
+  return `${shortGroup} / ${shortUser} / ${d3.format("+.1%")(targetGap(metric))}`;
+}
+
+function modelTabGlyph() {
+  const artistGroup = focusGroup();
+  const userGroup = focusUserGroup();
+  return `<span class="model-tab-glyph pattern-${userPatternKind(userGroup || {})}" style="--tab-color:${colorForGroup(artistGroup || state.groups[0])}" aria-hidden="true"></span>`;
 }
 
 function selectedArtistNameSet(model) {
@@ -1449,7 +1463,7 @@ function updateModelControls() {
   if (els.modelTabs) {
     els.modelTabs.innerHTML = state.models.map((model, index) => `
       <button type="button" class="model-tab ${model.id === state.activeModelId ? "is-active" : ""} ${model.pending ? "is-pending" : ""}" data-model-tab="${model.id}" title="${model.runName || model.label || model.id}" ${model.pending ? "aria-busy=\"true\"" : ""}>
-        <span class="model-tab-name">${model.pending ? `<span class="tab-spinner" aria-hidden="true"></span>` : ""}${index === 0 ? "Initial" : (model.runName || model.label || `Model ${index + 1}`)}</span>
+        <span class="model-tab-name">${model.pending ? `<span class="tab-spinner" aria-hidden="true"></span>` : modelTabGlyph()}${index === 0 ? "Initial" : (model.runName || model.label || `Model ${index + 1}`)}</span>
         <span class="model-tab-meta">${modelTabMeta(model)}</span>
       </button>
     `).join("") + `
@@ -1658,10 +1672,7 @@ function renderUserStatsSummary() {
   }
   const averageUserTrainPopularity = d3.mean(model.users || [], (user) => user.trainPopularity) || 0;
   const averageItemTrainPopularity = model.averageTrainPopularityAllItems || 0;
-  els.userStatsSummary.innerHTML = `
-    <span>avg user train pop. ${fmt(averageUserTrainPopularity, 5)}</span>
-    <span>all items ${fmt(averageItemTrainPopularity, 5)}</span>
-  `;
+  els.userStatsSummary.textContent = `avg train pop ${fmt(averageUserTrainPopularity, 5)} | item avg ${fmt(averageItemTrainPopularity, 5)}`;
 }
 
 function panelExportName(panel) {
@@ -3184,44 +3195,67 @@ function renderUserArtistExposureBars() {
   const iteration = latestIteration(model);
   const node = document.querySelector("#userArtistExposureChart");
   if (!node) return;
-  const rows = userRelationRows(model, iteration);
+  const rows = pairwiseArtistUserRows(model, iteration);
+  const artistGroups = state.groups.filter((group) => artistRowsForGroup(model, group).length > 0);
   const userGroups = state.userGroups.filter((group) => rowsForUserGroup(model, group).length > 0);
   if (!rows.length) {
-    node.innerHTML = `<div class="empty-state">Create user groups to compare cohort-level exposure to the selected artist group.</div>`;
+    node.innerHTML = `<div class="empty-state">Create artist and user groups to compare exposure between cohorts.</div>`;
     return;
   }
-  const frame = squareChartFrame("#userArtistExposureChart", { top: 18, right: 22, bottom: 36, left: 112 });
+  const frame = squareChartFrame("#userArtistExposureChart", { top: 26, right: 14, bottom: 72, left: 84 });
   addUserPatternDefs(frame.svg, userGroups, colors.ink);
-  const extent = d3.extent(rows, (d) => d.exposureBias);
-  const maxAbs = Math.max(Math.abs(extent[0] || 0), Math.abs(extent[1] || 0), 0.01);
-  const x = d3.scaleLinear().domain([-maxAbs, maxAbs]).nice().range([0, frame.innerWidth]);
-  const y = d3.scaleBand().domain(rows.map((row) => row.group.id)).range([0, frame.innerHeight]).padding(0.2);
-  const size = exposureRadiusScale(d3.max(rows, (d) => d.exposureShare) || 0.01, [4, Math.min(18, y.bandwidth() * 0.45)]);
-  frame.g.append("g").attr("class", "grid").call(d3.axisBottom(x).ticks(5).tickSize(frame.innerHeight).tickFormat(""));
-  frame.g.append("line").attr("x1", x(0)).attr("x2", x(0)).attr("y1", 0).attr("y2", frame.innerHeight).attr("stroke", colors.avgInk).attr("stroke-dasharray", "4 4");
-  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).tickSize(0).tickFormat((id) => {
-    const group = userGroups.find((item) => item.id === id);
-    return group?.name.length > 15 ? `${group.name.slice(0, 14)}.` : group?.name;
-  }));
-  frame.g.append("g").attr("class", "axis").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).ticks(5).tickFormat(d3.format("+.0%")));
-  addAxisLabels(frame, "exposure deviation from iteration average", "user groups");
+  const x = d3.scaleBand().domain(artistGroups.map((group) => group.id)).range([0, frame.innerWidth]).padding(0.18);
+  const y = d3.scaleBand().domain(userGroups.map((group) => group.id)).range([0, frame.innerHeight]).padding(0.18);
+  const radius = logExposureRadiusScale(d3.max(rows, (d) => d.exposureShare) || 0.01, [3.2, Math.min(15, x.bandwidth() * 0.36, y.bandwidth() * 0.36)]);
 
-  const cells = frame.g.selectAll("g.user-exposure-cell").data(rows).join("g")
-    .attr("class", "user-exposure-cell")
-    .attr("transform", (d) => `translate(${x(d.exposureBias)},${y(d.group.id) + y.bandwidth() / 2})`)
+  frame.g.append("g").attr("class", "axis")
+    .call(d3.axisLeft(y).tickSize(0).tickFormat((id) => {
+    const group = userGroups.find((item) => item.id === id);
+    return group?.name.length > 12 ? `${group.name.slice(0, 11)}.` : group?.name;
+  }));
+  frame.g.append("g").attr("class", "axis artist-matrix-axis")
+    .attr("transform", `translate(0,${frame.innerHeight})`)
+    .call(d3.axisBottom(x).tickSize(0).tickFormat((id) => {
+      const group = artistGroups.find((item) => item.id === id);
+      return group?.name.length > 10 ? `${group.name.slice(0, 9)}.` : group?.name;
+    }))
+    .selectAll("text")
+    .attr("text-anchor", "end")
+    .attr("dx", "-0.35em")
+    .attr("dy", "0.15em")
+    .attr("transform", "rotate(-48)");
+  addAxisLabels(frame, "artist groups", "user groups");
+
+  const cells = frame.g.selectAll("g.user-artist-cell").data(rows).join("g")
+    .attr("class", "user-artist-cell")
+    .attr("data-linked", "true")
+    .attr("data-group-id", (d) => d.artistGroup.id)
+    .attr("data-base-opacity", 1)
+    .attr("transform", (d) => `translate(${x(d.artistGroup.id) + x.bandwidth() / 2},${y(d.userGroup.id) + y.bandwidth() / 2})`)
+    .style("cursor", "pointer")
     .on("click", (_, d) => {
-      state.focusUserGroupId = d.group.id;
+      state.focusGroupId = d.artistGroup.id;
+      state.focusUserGroupId = d.userGroup.id;
       renderAll();
     })
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.group.name}</strong><br>${pct(d.exposureShare)} cumulative exposure<br>${d3.format("+.1%")(d.exposureBias)} vs iteration average<br>${d3.format(",")(d.affectedUsers)} of ${d3.format(",")(d.users)} users affected`))
-    .on("mouseleave", hideTip);
+    .on("mouseenter", (_, d) => setHoverGroup(d.artistGroup.id))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artistGroup.name} x ${d.userGroup.name}</strong><br>${pct(d.exposureShare)} cumulative exposure<br>${d3.format("+.1%")(d.exposureBias)} exposure bias<br>${d3.format(",")(d.affectedUsers)} of ${d3.format(",")(d.users)} users affected`))
+    .on("mouseleave", () => {
+      hideTip();
+      clearHover();
+    });
 
   cells.append("circle")
-    .attr("r", (d) => size(d.exposureShare))
-    .attr("fill", (d) => d.group.id === "all-users" ? colors.avg : `url(#${userPatternId(d.group)})`)
-    .attr("fill-opacity", 0.9)
-    .attr("stroke", (d) => d.group.id === state.focusUserGroupId ? colors.ink : strokeForUserGroup(d.group))
-    .attr("stroke-width", (d) => d.group.id === state.focusUserGroupId ? 2 : 1);
+    .attr("r", (d) => radius(d.exposureShare))
+    .attr("fill", (d) => colorForGroup(d.artistGroup))
+    .attr("fill-opacity", 0.82)
+    .attr("stroke", (d) => d.artistGroup.id === state.focusGroupId && d.userGroup.id === state.focusUserGroupId ? colors.ink : "rgba(31,37,40,0.34)")
+    .attr("stroke-width", (d) => d.artistGroup.id === state.focusGroupId && d.userGroup.id === state.focusUserGroupId ? 2 : 1);
+
+  cells.append("circle")
+    .attr("r", (d) => Math.max(1, radius(d.exposureShare) - 1.2))
+    .attr("fill", (d) => d.userGroup.id === "all-users" ? "transparent" : `url(#${userPatternId(d.userGroup)})`)
+    .attr("pointer-events", "none");
 }
 
 function renderUserArtistOutcomeChart() {
@@ -3294,19 +3328,28 @@ function renderUserArtistEvolution() {
   const model = activeModel();
   const node = document.querySelector("#userArtistEvolutionChart");
   if (!node) return;
-  const artistNames = selectedArtistNameSet(model);
   const iterations = currentIterations(model);
-  const rows = state.userGroups.filter((group) => rowsForUserGroup(model, group).length > 0);
-  if (!rows.length || !iterations.length) {
+  const artistGroups = state.groups.filter((group) => artistRowsForGroup(model, group).length > 0);
+  const userGroups = state.userGroups.filter((group) => rowsForUserGroup(model, group).length > 0);
+  if (!artistGroups.length || !userGroups.length || !iterations.length) {
     node.innerHTML = `<div class="empty-state">No user evolution available.</div>`;
     return;
   }
-  const series = rows.map((group) => ({
-    group,
-    values: iterations.map((iteration) => userArtistRelationMetric(model, group, iteration, artistNames))
-  }));
+  const series = artistGroups.flatMap((artistGroup) => {
+    const artistNames = new Set(artistRowsForGroup(model, artistGroup).map((artist) => artist.artist));
+    return userGroups.map((userGroup) => ({
+      artistGroup,
+      userGroup,
+      id: `${artistGroup.id}--${userGroup.id}`,
+      values: iterations.map((iteration) => ({
+        artistGroup,
+        userGroup,
+        ...userArtistRelationMetric(model, userGroup, iteration, artistNames)
+      }))
+    }));
+  });
   const frame = chartFrame("#userArtistEvolutionChart", { top: 18, right: 122, bottom: 36, left: 50 });
-  addUserPatternDefs(frame.svg, rows, colors.ink);
+  addUserPatternDefs(frame.svg, userGroups, colors.ink);
   const x = d3.scalePoint().domain(iterations).range([0, frame.innerWidth]).padding(0.35);
   const biasExtent = d3.extent(series.flatMap((s) => s.values), (d) => d.exposureBias);
   const biasMaxAbs = Math.max(Math.abs(biasExtent[0] || 0), Math.abs(biasExtent[1] || 0), 0.01);
@@ -3358,10 +3401,10 @@ function renderUserArtistEvolution() {
   frame.g.selectAll("path.user-evolution-line").data(series).join("path")
     .attr("class", "user-evolution-line")
     .attr("fill", "none")
-    .attr("stroke", (d) => d.group.id === "all-users" ? colors.avgInk : colors.ink)
-    .attr("stroke-width", (d) => d.group.id === state.focusUserGroupId ? 3.2 : 2.1)
-    .attr("stroke-opacity", (d) => d.group.id === state.focusUserGroupId || state.focusUserGroupId === "all-users" ? 0.96 : 0.68)
-    .attr("stroke-dasharray", (d) => userLineDash(d.group))
+    .attr("stroke", (d) => colorForGroup(d.artistGroup))
+    .attr("stroke-width", (d) => d.artistGroup.id === state.focusGroupId && d.userGroup.id === state.focusUserGroupId ? 3.1 : 1.6)
+    .attr("stroke-opacity", (d) => d.artistGroup.id === state.focusGroupId || d.userGroup.id === state.focusUserGroupId ? 0.9 : 0.42)
+    .attr("stroke-dasharray", (d) => userLineDash(d.userGroup))
     .attr("d", (d) => line(d.values));
 
   const flat = series.flatMap((s) => s.values);
@@ -3371,24 +3414,26 @@ function renderUserArtistEvolution() {
     .attr("cx", (d) => x(d.iteration))
     .attr("cy", (d) => y(d.exposureBias))
     .attr("r", (d) => pointRadius(d.exposureShare) + (d.iteration === latestIteration(model) ? 0.8 : 0))
-    .attr("fill", (d) => d.group.id === "all-users" ? colors.avg : `url(#${userPatternId(d.group)})`)
-    .attr("stroke", colors.ink)
-    .attr("stroke-width", (d) => d.group.id === state.focusUserGroupId ? 1.7 : 1)
+    .attr("fill", (d) => colorForGroup(d.artistGroup))
+    .attr("fill-opacity", 0.82)
+    .attr("stroke", (d) => d.userGroup.id === state.focusUserGroupId && d.artistGroup.id === state.focusGroupId ? colors.ink : "rgba(31,37,40,0.36)")
+    .attr("stroke-width", (d) => d.userGroup.id === state.focusUserGroupId && d.artistGroup.id === state.focusGroupId ? 1.7 : 0.8)
     .on("click", (_, d) => {
       state.selectedIteration = d.iteration;
-      state.focusUserGroupId = d.group.id;
+      state.focusGroupId = d.artistGroup.id;
+      state.focusUserGroupId = d.userGroup.id;
       renderAll();
     })
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.group.name}</strong><br>iteration ${d.iteration}<br>${d3.format("+.1%")(d.exposureBias)} exposure bias<br>${pct(d.exposureShare)} cumulative exposure`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artistGroup.name} x ${d.userGroup.name}</strong><br>iteration ${d.iteration}<br>${d3.format("+.1%")(d.exposureBias)} exposure bias<br>${pct(d.exposureShare)} cumulative exposure`))
     .on("mouseleave", hideTip);
 
-  frame.g.selectAll("text.user-evolution-label").data(series).join("text")
+  frame.g.selectAll("text.user-evolution-label").data(series.filter((d) => d.artistGroup.id === state.focusGroupId || d.userGroup.id === state.focusUserGroupId).slice(0, 10)).join("text")
     .attr("x", frame.innerWidth + 8)
     .attr("y", (d) => y(d.values[d.values.length - 1].exposureBias) + 3)
     .attr("fill", colors.muted)
     .attr("font-size", 9)
     .attr("font-weight", 760)
-    .text((d) => d.group.name.length > 15 ? `${d.group.name.slice(0, 14)}.` : d.group.name);
+    .text((d) => `${d.artistGroup.name.slice(0, 7)} / ${d.userGroup.name.slice(0, 7)}`);
 
   const legend = frame.svg.append("g").attr("transform", `translate(${frame.margin.left},${frame.margin.top - 6})`);
   const legendItems = series.slice(0, 5);
@@ -3399,16 +3444,16 @@ function renderUserArtistEvolution() {
       g.append("line")
         .attr("x1", 0).attr("x2", 22)
         .attr("y1", 0).attr("y2", 0)
-        .attr("stroke", d.group.id === "all-users" ? colors.avgInk : colors.ink)
+        .attr("stroke", colorForGroup(d.artistGroup))
         .attr("stroke-width", 2)
-        .attr("stroke-dasharray", userLineDash(d.group));
+        .attr("stroke-dasharray", userLineDash(d.userGroup));
       g.append("text")
         .attr("x", 26)
         .attr("y", 3)
         .attr("fill", colors.muted)
         .attr("font-size", 8)
         .attr("font-weight", 700)
-        .text(d.group.name.length > 10 ? `${d.group.name.slice(0, 9)}.` : d.group.name);
+        .text(`${d.artistGroup.name.slice(0, 5)}/${d.userGroup.name.slice(0, 5)}`);
     });
 }
 
