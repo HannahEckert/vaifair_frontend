@@ -258,14 +258,27 @@ select {
 }
 
 .tour-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   border: 1px solid rgba(31, 37, 40, 0.18);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.58);
   color: var(--ink);
-  padding: 4px 9px;
+  padding: 4px 9px 4px 7px;
   cursor: pointer;
   font-size: 10px;
   font-weight: 820;
+}
+
+.tour-start svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .tour-start:hover {

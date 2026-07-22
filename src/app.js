@@ -3392,7 +3392,8 @@ els.overlapMode?.addEventListener("change", () => {
 
 els.runLoop.addEventListener("click", async () => {
   els.runLoop.disabled = true;
-  els.runLoop.textContent = "Creating...";
+  els.runLoop.textContent = "Running...";
+  els.apiStatus.textContent = "run queued";
   try {
     const payload = await VistaApi.runLoop({
       n: num(els.runs.value, 1),
