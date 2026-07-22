@@ -33,9 +33,6 @@
           <span id="metricNdcg">-</span>
           <span id="metricBias">-</span>
         </div>
-        <div class="size-key" aria-label="Point size legend">
-          <span class="size-dot small"></span><span class="size-dot large"></span><small>point size = normalized exposure</small>
-        </div>
       </header>
 
       <section class="model-tab-frame">
@@ -149,7 +146,6 @@
               </select></label>
               <label>Y <select id="atlasYDimensionSelect">
                 <option value="gender" selected>Artist gender</option>
-                <option value="country">Artist country</option>
                 <option value="region">Region</option>
                 <option value="trainingBand">Training popularity</option>
               </select></label>
@@ -165,11 +161,7 @@
                 <option value="artists">Most artists</option>
                 <option value="name">Country name</option>
               </select></label>
-              <label class="atlas-check"><input id="atlasRelativeEncodingToggle" type="checkbox" checked> group-wise norm</label>
-              <span class="atlas-info" aria-label="Group-wise normalization explanation">
-                <strong>i</strong>
-                <span class="atlas-info-popover">Proportional gap = (recommendation exposure share - selected target share) / selected target share. Positive values mean the group receives more recommendation exposure than expected from the Train or Catalog baseline; negative values mean under-exposure. The three mini-bars are scaled inside each cell.</span>
-              </span>
+              <label class="atlas-check"><input id="atlasRelativeEncodingToggle" type="checkbox" checked> group-wise norm <span class="atlas-info" aria-label="Group-wise normalization explanation"><strong>i</strong><span class="atlas-info-popover">Proportional gap = (recommendation exposure share - selected target share) / selected target share. Positive values mean the group receives more recommendation exposure than expected from the Train or Catalog baseline; negative values mean under-exposure. The three mini-bars are scaled inside each cell.</span></span></label>
             </div>
             <div id="groupLens" class="chart short"></div>
           </article>
@@ -178,6 +170,7 @@
             <div class="panel-title">
               <span class="title-with-icon"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg>Artist exposure field</span>
               <span class="hint">popularity baseline versus recommendation exposure</span>
+              <span class="card-size-key"><span></span><span></span>size = exposure</span>
             </div>
             <div id="artistScatter" class="chart"></div>
           </article>
@@ -267,6 +260,7 @@
               <div class="panel-title">
                 <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>Artist x user exposure matrix</span>
                 <span class="hint">artist color, user pattern; point size uses log exposure</span>
+                <span class="card-size-key"><span></span><span></span>log size = exposure</span>
               </div>
               <div id="userArtistExposureChart" class="chart"></div>
             </article>
@@ -275,6 +269,7 @@
               <div class="panel-title">
                 <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>Exposure and outcome</span>
                 <span class="hint">depends on selected artist group and user cohort</span>
+                <span class="card-size-key"><span></span><span></span>size = exposure</span>
               </div>
               <div id="userArtistOutcomeChart" class="chart"></div>
             </article>
@@ -283,6 +278,7 @@
               <div class="panel-title">
                 <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>User exposure evolution</span>
                 <span class="hint">depends on selected artist group and user cohort</span>
+                <span class="card-size-key"><span></span><span></span>size = exposure</span>
               </div>
               <div id="userArtistEvolutionChart" class="chart"></div>
             </article>

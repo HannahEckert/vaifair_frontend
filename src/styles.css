@@ -261,6 +261,33 @@ select {
   height: 13px;
 }
 
+.card-size-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 720;
+  white-space: nowrap;
+}
+
+.card-size-key span {
+  display: inline-block;
+  border-radius: 999px;
+  background: var(--ink);
+  opacity: 0.56;
+}
+
+.card-size-key span:first-child {
+  width: 4px;
+  height: 4px;
+}
+
+.card-size-key span:nth-child(2) {
+  width: 9px;
+  height: 9px;
+}
+
 .model-tab-frame {
   position: relative;
   min-height: 0;
@@ -579,6 +606,12 @@ small {
 
 .group-panel > button {
   margin: 0;
+  justify-self: center;
+  align-self: center;
+  width: min(190px, 78%);
+  min-height: 22px;
+  max-height: 24px;
+  padding: 3px 12px;
 }
 
 .run-panel {
@@ -1359,8 +1392,9 @@ input[type="range"] {
   position: relative;
   display: inline-grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
 }
 
 .atlas-info strong {

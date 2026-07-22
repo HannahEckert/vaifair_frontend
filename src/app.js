@@ -1409,8 +1409,9 @@ function userArtistRelationMetric(model, userGroup, iteration, artistNames = sel
     if (userSelected > 0) affectedUsers += 1;
     totalExposure += userTotal;
     selectedExposure += userSelected;
-    if (Number.isFinite(num(run.popularity, NaN)) && Number.isFinite(num(user.trainPopularity, NaN))) {
-      popularityDeltaSum += num(run.popularity) - num(user.trainPopularity);
+    const averageRunPopularity = d3.mean((model.runIds || []).map((runId) => user.runs.get(runId)?.popularity).filter((value) => Number.isFinite(num(value, NaN))), num);
+    if (Number.isFinite(num(averageRunPopularity, NaN)) && Number.isFinite(num(user.trainPopularity, NaN))) {
+      popularityDeltaSum += num(averageRunPopularity) - num(user.trainPopularity);
       popularityDeltaCount += 1;
     }
     rows.push({ user, run, userTotal, userSelected });
@@ -1671,8 +1672,9 @@ function renderUserStatsSummary() {
     return;
   }
   const averageUserTrainPopularity = d3.mean(model.users || [], (user) => user.trainPopularity) || 0;
+  const averageRecommendationPopularity = d3.mean((model.users || []).flatMap((user) => [...user.runs.values()].map((run) => run.popularity)).filter((value) => Number.isFinite(num(value, NaN))), num) || 0;
   const averageItemTrainPopularity = model.averageTrainPopularityAllItems || 0;
-  els.userStatsSummary.textContent = `avg train pop ${fmt(averageUserTrainPopularity, 5)} | item avg ${fmt(averageItemTrainPopularity, 5)}`;
+  els.userStatsSummary.textContent = `avg train pop ${fmt(averageUserTrainPopularity, 5)} | avg rec pop ${fmt(averageRecommendationPopularity, 5)} | item avg ${fmt(averageItemTrainPopularity, 5)}`;
 }
 
 function panelExportName(panel) {
@@ -1900,8 +1902,8 @@ function renderTrajectory() {
   frame.g.append("g")
     .attr("class", "axis")
     .attr("transform", `translate(0,${frame.innerHeight})`)
-    .call(d3.axisBottom(x).tickFormat((d) => `run ${d}`));
-  addAxisLabels(frame, "model run", "metric value");
+    .call(d3.axisBottom(x).tickFormat((d) => d));
+  addAxisLabels(frame, "iteration", "metric value");
 
   const brush = d3.brushX()
     .extent([[0, 0], [frame.innerWidth, frame.innerHeight]])
@@ -2096,7 +2098,7 @@ function renderArtistScatter() {
   frame.g.append("g").attr("class", "grid").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).tickValues(xTicks).tickSize(-frame.innerHeight).tickFormat(""));
   frame.g.append("g").attr("class", "axis").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).tickValues(xTicks).tickFormat(tickFormat));
   frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).tickValues(yTicks).tickFormat(tickFormat));
-  addAxisLabels(frame, "training popularity (log scale)", "recommendation exposure (log scale)");
+  addAxisLabels(frame, "training popularity (log scale)", "normalized exposure share (log scale)");
   const artistBrush = d3.brush()
     .extent([[0, 0], [frame.innerWidth, frame.innerHeight]])
     .on("end", (event) => {
@@ -2119,7 +2121,7 @@ function renderArtistScatter() {
     .attr("data-base-opacity", 0.86)
     .attr("transform", (d) => `translate(${x(Math.max(0.0001, d.trainPopularity))},${y(Math.max(0.0001, d.exposure))})`)
     .on("mouseenter", (_, d) => setHoverProvider(d.artist))
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artist}</strong><br>${d.country}, ${d.gender}<br>exposure ${fmt(d.exposure)}<br>train popularity ${fmt(d.trainPopularity, 5)}`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artist}</strong><br>${d.country}, ${d.gender}<br>exposure share ${pct(d.exposure)}<br>train popularity ${fmt(d.trainPopularity, 5)}`))
     .on("mouseleave", () => {
       hideTip();
       clearHover();
@@ -2147,17 +2149,31 @@ function renderArtistScatter() {
         .attr("stroke-width", 1.6);
     }
   });
-  const labelRows = rows.slice(0, 10);
-  const labelX = (d) => Math.min(frame.innerWidth - 74, x(Math.max(0.0001, d.trainPopularity)) + 7);
-  const labelY = (d) => Math.max(9, Math.min(frame.innerHeight - 6, y(Math.max(0.0001, d.exposure)) - 5));
+  const labelRows = rows.slice(0, 12)
+    .map((row) => ({
+      ...row,
+      labelX: Math.max(2, Math.min(frame.innerWidth - 82, x(Math.max(0.0001, row.trainPopularity)) + 7)),
+      labelY: Math.max(9, Math.min(frame.innerHeight - 6, y(Math.max(0.0001, row.exposure)) - 5))
+    }))
+    .sort((a, b) => d3.ascending(a.labelY, b.labelY));
+  for (let i = 1; i < labelRows.length; i += 1) {
+    if (labelRows[i].labelY - labelRows[i - 1].labelY < 11) {
+      labelRows[i].labelY = Math.min(frame.innerHeight - 6, labelRows[i - 1].labelY + 11);
+    }
+  }
+  for (let i = labelRows.length - 2; i >= 0; i -= 1) {
+    if (labelRows[i + 1].labelY - labelRows[i].labelY < 11) {
+      labelRows[i].labelY = Math.max(9, labelRows[i + 1].labelY - 11);
+    }
+  }
   frame.g.selectAll("text.provider-label").data(labelRows).join("text")
     .attr("class", "provider-label")
     .attr("data-linked", "true")
     .attr("data-provider-label", (d) => d.artist)
     .attr("data-group-ids", (d) => providerGroupMemberships(d).map((group) => group.id).join(","))
     .attr("data-base-opacity", 1)
-    .attr("x", labelX)
-    .attr("y", labelY)
+    .attr("x", (d) => d.labelX)
+    .attr("y", (d) => d.labelY)
     .attr("fill", labelColorForProvider)
     .attr("font-size", 9)
     .attr("font-weight", 720)
@@ -2165,7 +2181,7 @@ function renderArtistScatter() {
     .style("cursor", "pointer")
     .text((d) => d.artist.length > 15 ? `${d.artist.slice(0, 14)}.` : d.artist)
     .on("mouseenter", (_, d) => setHoverProvider(d.artist))
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artist}</strong><br>${d.country}, ${d.gender}<br>exposure ${fmt(d.exposure)}<br>train popularity ${fmt(d.trainPopularity, 5)}`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artist}</strong><br>${d.country}, ${d.gender}<br>exposure share ${pct(d.exposure)}<br>train popularity ${fmt(d.trainPopularity, 5)}`))
     .on("mouseleave", () => {
       hideTip();
       clearHover();
@@ -2621,7 +2637,7 @@ function renderArtistTrajectory() {
   frame.g.append("g")
     .attr("class", "axis iteration-axis")
     .attr("transform", `translate(0,${frame.innerHeight})`)
-    .call(d3.axisBottom(x).tickFormat((d) => `iteration ${d}`));
+    .call(d3.axisBottom(x).tickFormat((d) => d));
   frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(5).tickFormat(d3.format("+.0%")));
   frame.g.append("line")
     .attr("x1", 0).attr("x2", frame.innerWidth)
@@ -2686,6 +2702,8 @@ function renderArtistRepresentativenessAtlas() {
   const iteration = latestIteration(model);
   const node = document.querySelector("#groupLens");
   if (els.targetDistribution) els.targetDistribution.value = state.targetDistribution;
+  if (state.atlasY === "country") state.atlasY = "gender";
+  if (els.atlasY) els.atlasY.value = state.atlasY;
   const xDim = atlasDim(state.atlasX);
   const yDim = atlasDim(state.atlasY);
   let rawCells = artistDistributionCells(model, iteration, state.atlasX, state.atlasY)
@@ -3368,7 +3386,7 @@ function renderUserArtistEvolution() {
   frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(4).tickFormat(d3.format("+.0%")));
   frame.g.append("g").attr("class", "axis iteration-axis")
     .attr("transform", `translate(0,${frame.innerHeight})`)
-    .call(d3.axisBottom(x).tickFormat((d) => `iteration ${d}`));
+    .call(d3.axisBottom(x).tickFormat((d) => d));
   frame.g.selectAll(".iteration-axis text")
     .style("cursor", "pointer")
     .style("font-weight", (d) => d === latestIteration(model) ? 800 : 700)
