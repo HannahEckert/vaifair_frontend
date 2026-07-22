@@ -14,7 +14,15 @@
             <h1>VISTA</h1>
             <p>Model run studio</p>
           </div>
-          <button id="tourStartButton" class="tour-start" type="button">Tour</button>
+          <button id="tourStartButton" class="tour-start" type="button" aria-label="Start guided tour">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 6.5c2.7-1.5 5.3-1.5 8 0s5.3 1.5 8 0v11c-2.7 1.5-5.3 1.5-8 0s-5.3-1.5-8 0v-11Z"></path>
+              <path d="M12 6.5v11"></path>
+              <path d="M8 9.5h.01"></path>
+              <path d="M16 14.5h.01"></path>
+            </svg>
+            Tour
+          </button>
         </div>
         <nav id="modelTabs" class="model-tabs" aria-label="Model tabs"></nav>
         <button id="compareButton" class="view-switch compare-top" disabled>Compare models</button>
@@ -312,6 +320,7 @@
           </label>
           <button id="runLoopButton" class="primary">Create model run</button>
           <button id="touchBackendButton" class="secondary" type="button">Touch backend</button>
+          <div id="backendDiagnostic" class="backend-diagnostic" aria-live="polite"></div>
           <div id="modelRunList" class="model-run-list"></div>
         </section>
       </aside>

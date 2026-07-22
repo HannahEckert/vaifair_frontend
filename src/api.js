@@ -31,8 +31,14 @@
     return ["localhost", "127.0.0.1", ""].includes(window.location.hostname);
   }
 
+  function plainUrl(value) {
+    const raw = String(value || "").trim();
+    const markdownMatch = raw.match(/\((https?:\/\/[^)]+)\)/i);
+    return (markdownMatch?.[1] || raw).replace(/[)\]]+$/g, "");
+  }
+
   function configuredBackendBaseUrl() {
-    const raw = runtimeConfig.backendBaseUrl || window.location.origin;
+    const raw = plainUrl(runtimeConfig.backendBaseUrl || window.location.origin);
     try {
       const url = new URL(raw, window.location.origin);
       const isLocalBackend = ["localhost", "127.0.0.1"].includes(url.hostname);
@@ -71,7 +77,7 @@
 
   function endpointUrl(name, params = {}) {
     if (shouldUseServerProxy()) {
-      if (name === "touch") return "/";
+      if (name === "touch") return "/ui-api/touch";
       if (name === "runLoop") return "/ui-api/run-loop";
       if (name === "runStatus") return `/ui-api/runs/${encodeURIComponent(params.job_id)}`;
       if (name === "experiment") return `/ui-api/experiments/${encodeURIComponent(params.dataset)}`;
@@ -203,14 +209,26 @@
   }
 
   async function touchBackend() {
-    const response = await fetch(endpointUrl("touch"));
+    const url = endpointUrl("touch");
+    let response;
+    try {
+      response = await fetch(url, { cache: "no-store" });
+    } catch (error) {
+      throw new Error(`Could not reach backend at ${url}. If the Network tab shows a response but JavaScript reports a failure, the backend probably needs CORS for ${window.location.origin}. Original error: ${error.message}`);
+    }
     const contentType = response.headers.get("content-type") || "";
     if (!response.ok) throw new Error(await responseError(response, "Backend touch failed"));
     if (!contentType.includes("application/json")) {
       throw new Error(`Backend touch returned non-JSON content at ${response.url}. Check backendBaseUrl in config/app.config.json.`);
     }
     const payload = await response.json().catch(() => ({ ok: response.ok, status: response.status }));
-    return payload;
+    return {
+      ok: payload.ok ?? (payload.status === "ok" || response.ok),
+      status: response.status,
+      backendBaseUrl: configuredBackendBaseUrl(),
+      url: response.url,
+      payload
+    };
   }
 
   async function runLoop(payload, options = {}) {
@@ -222,11 +240,17 @@
       config: payload.config || runtimeConfig.defaults.config,
       artists_to_exclude: payload.artists_to_exclude ?? runtimeConfig.defaults.artists_to_exclude
     };
-    const response = await fetch(endpointUrl("runLoop"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(request)
-    });
+    const url = endpointUrl("runLoop");
+    let response;
+    try {
+      response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request)
+      });
+    } catch (error) {
+      throw new Error(`Could not send POST request to ${url}. If the backend received it but the browser blocks the response, enable CORS for ${window.location.origin}. Original error: ${error.message}`);
+    }
     if (!response.ok) throw new Error(await responseError(response, "Run request failed"));
     const responsePayload = await response.json();
     if (responsePayload.job_id || responsePayload.status_url) return pollRun(responsePayload, request, options);

@@ -74,6 +74,7 @@ const els = {
   artistsExclude: document.querySelector("#artistsExcludeInput"),
   touchBackend: document.querySelector("#touchBackendButton"),
   runLoop: document.querySelector("#runLoopButton"),
+  backendDiagnostic: document.querySelector("#backendDiagnostic"),
   compare: document.querySelector("#compareButton"),
   groupName: document.querySelector("#groupNameInput"),
   groupGender: document.querySelector("#groupGenderSelect"),
@@ -241,6 +242,12 @@ function showTip(event, html) {
 
 function hideTip() {
   els.tooltip.style.opacity = 0;
+}
+
+function showBackendDiagnostic(kind, title, detail = "") {
+  if (!els.backendDiagnostic) return;
+  els.backendDiagnostic.className = `backend-diagnostic is-visible ${kind === "ok" ? "is-ok" : "is-error"}`;
+  els.backendDiagnostic.innerHTML = `<strong>${title}</strong>${detail}`;
 }
 
 function chartFrame(selector, margin = { top: 20, right: 24, bottom: 34, left: 48 }) {
@@ -3476,6 +3483,7 @@ els.runLoop.addEventListener("click", async () => {
   } catch (error) {
     removePendingModelTab(pendingId);
     els.apiStatus.textContent = "api unavailable";
+    showBackendDiagnostic("error", "Run request failed", error.message);
     alert(`The recommender backend did not create a model run yet.\n\nExpected POST dictionary:\n{ n, dataset, model, choice_model, config, artists_to_exclude }\n\n${error.message}`);
   } finally {
     els.runLoop.disabled = false;
@@ -3489,10 +3497,14 @@ els.touchBackend.addEventListener("click", async () => {
   try {
     const result = await VistaApi.touchBackend();
     els.apiStatus.textContent = result.ok ? "backend reachable" : "backend unavailable";
-    alert(`Backend touch ${result.ok ? "succeeded" : "failed"}\n${result.backendBaseUrl || ""}\nstatus: ${result.status ?? "unknown"}`);
+    showBackendDiagnostic(
+      result.ok ? "ok" : "error",
+      result.ok ? "Backend reachable" : "Backend returned an unexpected health response",
+      `${result.url || result.backendBaseUrl || ""}<br>Status ${result.status ?? "unknown"}<br>${JSON.stringify(result.payload || result)}`
+    );
   } catch (error) {
     els.apiStatus.textContent = "backend unavailable";
-    alert(`Backend touch failed.\n\n${error.message}`);
+    showBackendDiagnostic("error", "Backend touch failed", error.message);
   } finally {
     els.touchBackend.disabled = false;
     els.touchBackend.textContent = "Touch backend";
