@@ -167,6 +167,17 @@ select {
     linear-gradient(135deg, var(--tab-color) 0 50%, #ef8f2f 50% 100%);
 }
 
+.model-tab-glyph,
+.model-tab-glyph.pattern-diagonal,
+.model-tab-glyph.pattern-steep,
+.model-tab-glyph.pattern-vertical,
+.model-tab-glyph.pattern-horizontal,
+.model-tab-glyph.pattern-dots,
+.model-tab-glyph.pattern-cross,
+.model-tab-glyph.pattern-grid {
+  background: var(--tab-color);
+}
+
 .tab-spinner {
   width: 10px;
   height: 10px;
@@ -605,6 +616,7 @@ small {
 }
 
 .group-panel > button {
+  grid-column: 1 / -1;
   margin: 0;
   justify-self: center;
   align-self: center;
@@ -648,7 +660,7 @@ small {
   grid-template-columns: minmax(280px, 0.82fr) minmax(280px, 0.82fr) minmax(420px, 1.36fr);
   grid-template-rows: minmax(0, 1fr);
   grid-template-areas:
-    "userbars useroutcome userevolution";
+    "useroutcome userbars userevolution";
   gap: 10px;
 }
 
@@ -671,6 +683,7 @@ small {
 
 .user-grid .panel-title .title-with-icon {
   display: inline-flex;
+  align-items: center;
   margin-right: auto;
   gap: 4px;
   color: var(--muted);
@@ -910,6 +923,18 @@ svg.panel-icon {
   color: var(--muted);
   font-size: 11px;
   font-weight: 650;
+}
+
+.status-pill.is-ready {
+  border-color: rgba(79, 138, 103, 0.36);
+  background: rgba(79, 138, 103, 0.14);
+  color: #2f6547;
+}
+
+.status-pill.is-error {
+  border-color: rgba(179, 90, 74, 0.32);
+  background: rgba(179, 90, 74, 0.1);
+  color: #7a3d33;
 }
 
 label {
@@ -1216,16 +1241,6 @@ input[type="range"] {
   color: var(--muted);
   font-size: 9px;
   font-weight: 720;
-}
-
-#userStatsSummary {
-  min-height: 16px;
-  border-color: transparent;
-  background: transparent;
-  padding: 0;
-  font-size: 8px;
-  justify-content: flex-start;
-  opacity: 0.78;
 }
 
 .swatch {

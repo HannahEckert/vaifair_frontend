@@ -28,7 +28,8 @@ const state = {
   targetDistribution: "training",
   tourOpen: false,
   tourStep: 0,
-  pendingRunCounter: 0
+  pendingRunCounter: 0,
+  runControlAnchor: null
 };
 
 const palette = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#785EF0"];
@@ -73,7 +74,6 @@ const els = {
   choiceModel: document.querySelector("#choiceModelSelect"),
   configFile: document.querySelector("#configFileSelect"),
   artistsExclude: document.querySelector("#artistsExcludeInput"),
-  touchBackend: document.querySelector("#touchBackendButton"),
   runLoop: document.querySelector("#runLoopButton"),
   backendDiagnostic: document.querySelector("#backendDiagnostic"),
   compare: document.querySelector("#compareButton"),
@@ -121,7 +121,6 @@ const els = {
   atlasY: document.querySelector("#atlasYDimensionSelect"),
   atlasRelativeEncoding: document.querySelector("#atlasRelativeEncodingToggle"),
   targetDistribution: document.querySelector("#targetDistributionSelect"),
-  userStatsSummary: document.querySelector("#userStatsSummary"),
   tourStart: document.querySelector("#tourStartButton"),
   tourOverlay: document.querySelector("#tourOverlay"),
   tourSpotlight: document.querySelector("#tourSpotlight"),
@@ -261,6 +260,29 @@ function showBackendDiagnostic(kind, title, detail = "") {
   if (!els.backendDiagnostic) return;
   els.backendDiagnostic.className = `backend-diagnostic is-visible ${kind === "ok" ? "is-ok" : "is-error"}`;
   els.backendDiagnostic.innerHTML = `<strong>${title}</strong>${detail}`;
+}
+
+function setApiStatus(text, kind = "") {
+  if (!els.apiStatus) return;
+  els.apiStatus.textContent = text;
+  els.apiStatus.classList.toggle("is-ready", kind === "ready");
+  els.apiStatus.classList.toggle("is-error", kind === "error");
+}
+
+async function checkBackendReady() {
+  setApiStatus("checking backend");
+  try {
+    const result = await VistaApi.touchBackend();
+    if (result.ok) {
+      setApiStatus("backend ready", "ready");
+      if (els.backendDiagnostic) els.backendDiagnostic.className = "backend-diagnostic";
+    } else {
+      setApiStatus("backend unavailable", "error");
+    }
+  } catch (error) {
+    setApiStatus("backend unavailable", "error");
+    showBackendDiagnostic("error", "Backend check failed", error.message);
+  }
 }
 
 function chartFrame(selector, margin = { top: 20, right: 24, bottom: 34, left: 48 }) {
@@ -1367,21 +1389,15 @@ function focusUserGroup() {
 function modelTabMeta(model) {
   if (model?.pending) return `${model.status || "queued"} | waiting for backend`;
   const group = focusGroup();
-  const userGroup = focusUserGroup();
   if (!model || !group) return "";
   const iteration = model.runIds.includes(state.selectedIteration) ? state.selectedIteration : latestIteration(model);
   const metric = artistRepresentationMetric(model, group, iteration);
-  const groupName = group.label || group.name || "Artists";
-  const userName = userGroup?.name || "All users";
-  const shortGroup = groupName.length > 13 ? `${groupName.slice(0, 12)}.` : groupName;
-  const shortUser = userName.length > 12 ? `${userName.slice(0, 11)}.` : userName;
-  return `${shortGroup} / ${shortUser} / ${d3.format("+.1%")(targetGap(metric))}`;
+  return `${d3.format("+.1%")(targetGap(metric))} bias`;
 }
 
 function modelTabGlyph() {
   const artistGroup = focusGroup();
-  const userGroup = focusUserGroup();
-  return `<span class="model-tab-glyph pattern-${userPatternKind(userGroup || {})}" style="--tab-color:${colorForGroup(artistGroup || state.groups[0])}" aria-hidden="true"></span>`;
+  return `<span class="model-tab-glyph" style="--tab-color:${colorForGroup(artistGroup || state.groups[0])}" aria-hidden="true"></span>`;
 }
 
 function selectedArtistNameSet(model) {
@@ -1464,7 +1480,7 @@ function updateModelControls() {
   if (els.modelTabs) {
     els.modelTabs.innerHTML = state.models.map((model, index) => `
       <button type="button" class="model-tab ${model.id === state.activeModelId ? "is-active" : ""} ${model.pending ? "is-pending" : ""}" data-model-tab="${model.id}" title="${model.runName || model.label || model.id}" ${model.pending ? "aria-busy=\"true\"" : ""}>
-        <span class="model-tab-name">${model.pending ? `<span class="tab-spinner" aria-hidden="true"></span>` : modelTabGlyph()}${index === 0 ? "Initial" : (model.runName || model.label || `Model ${index + 1}`)}</span>
+        <span class="model-tab-name">${index === 0 ? "Initial" : (model.runName || model.label || `Model ${index + 1}`)}${model.pending ? `<span class="tab-spinner" aria-hidden="true"></span>` : modelTabGlyph()}</span>
         <span class="model-tab-meta">${modelTabMeta(model)}</span>
       </button>
     `).join("") + `
@@ -1482,7 +1498,13 @@ function updateModelControls() {
         renderAll();
       });
     });
-    els.modelTabs.querySelector("[data-add-model-tab]")?.addEventListener("click", () => {
+    els.modelTabs.querySelector("[data-add-model-tab]")?.addEventListener("click", (event) => {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const drawerWidth = Math.min(360, window.innerWidth - 24);
+      state.runControlAnchor = {
+        top: Math.min(window.innerHeight - 66, rect.bottom + 6),
+        left: Math.max(12, Math.min(window.innerWidth - drawerWidth - 12, rect.left))
+      };
       state.runControlOpen = true;
       renderAll();
     });
@@ -1511,6 +1533,11 @@ function updateModelControls() {
   if (els.runControlDrawer) {
     els.runControlDrawer.classList.toggle("is-open", state.runControlOpen);
     els.runControlDrawer.setAttribute("aria-hidden", state.runControlOpen ? "false" : "true");
+    if (state.runControlAnchor) {
+      els.runControlDrawer.style.top = `${state.runControlAnchor.top}px`;
+      els.runControlDrawer.style.left = `${state.runControlAnchor.left}px`;
+      els.runControlDrawer.style.right = "auto";
+    }
   }
 }
 
@@ -1662,19 +1689,6 @@ function updateMetrics() {
   document.querySelector("#metricRuns").textContent = d3.format(",")(model.runIds.length);
   document.querySelector("#metricNdcg").textContent = pct(metric.recShare);
   document.querySelector("#metricBias").textContent = d3.format("+.1%")(targetGap(metric));
-}
-
-function renderUserStatsSummary() {
-  if (!els.userStatsSummary) return;
-  const model = activeModel();
-  if (!model || model.pending) {
-    els.userStatsSummary.textContent = "";
-    return;
-  }
-  const averageUserTrainPopularity = d3.mean(model.users || [], (user) => user.trainPopularity) || 0;
-  const averageRecommendationPopularity = d3.mean((model.users || []).flatMap((user) => [...user.runs.values()].map((run) => run.popularity)).filter((value) => Number.isFinite(num(value, NaN))), num) || 0;
-  const averageItemTrainPopularity = model.averageTrainPopularityAllItems || 0;
-  els.userStatsSummary.textContent = `avg train pop ${fmt(averageUserTrainPopularity, 5)} | avg rec pop ${fmt(averageRecommendationPopularity, 5)} | item avg ${fmt(averageItemTrainPopularity, 5)}`;
 }
 
 function panelExportName(panel) {
@@ -2149,23 +2163,18 @@ function renderArtistScatter() {
         .attr("stroke-width", 1.6);
     }
   });
-  const labelRows = rows.slice(0, 12)
-    .map((row) => ({
-      ...row,
-      labelX: Math.max(2, Math.min(frame.innerWidth - 82, x(Math.max(0.0001, row.trainPopularity)) + 7)),
-      labelY: Math.max(9, Math.min(frame.innerHeight - 6, y(Math.max(0.0001, row.exposure)) - 5))
-    }))
-    .sort((a, b) => d3.ascending(a.labelY, b.labelY));
-  for (let i = 1; i < labelRows.length; i += 1) {
-    if (labelRows[i].labelY - labelRows[i - 1].labelY < 11) {
-      labelRows[i].labelY = Math.min(frame.innerHeight - 6, labelRows[i - 1].labelY + 11);
-    }
-  }
-  for (let i = labelRows.length - 2; i >= 0; i -= 1) {
-    if (labelRows[i + 1].labelY - labelRows[i].labelY < 11) {
-      labelRows[i].labelY = Math.max(9, labelRows[i + 1].labelY - 11);
-    }
-  }
+  const placedLabels = [];
+  const labelRows = rows.slice(0, 18).map((row) => {
+    const label = row.artist.length > 15 ? `${row.artist.slice(0, 14)}.` : row.artist;
+    const labelX = Math.max(2, Math.min(frame.innerWidth - 82, x(Math.max(0.0001, row.trainPopularity)) + 7));
+    const labelY = Math.max(9, Math.min(frame.innerHeight - 6, y(Math.max(0.0001, row.exposure)) - 5));
+    return { ...row, label, labelX, labelY, labelWidth: label.length * 5.2, labelHeight: 10 };
+  }).filter((row) => {
+    const box = { x0: row.labelX - 1, x1: row.labelX + row.labelWidth + 1, y0: row.labelY - 9, y1: row.labelY + 3 };
+    const overlaps = placedLabels.some((other) => !(box.x1 < other.x0 || box.x0 > other.x1 || box.y1 < other.y0 || box.y0 > other.y1));
+    if (!overlaps) placedLabels.push(box);
+    return !overlaps;
+  }).slice(0, 8);
   frame.g.selectAll("text.provider-label").data(labelRows).join("text")
     .attr("class", "provider-label")
     .attr("data-linked", "true")
@@ -2179,7 +2188,7 @@ function renderArtistScatter() {
     .attr("font-weight", 720)
     .attr("pointer-events", "all")
     .style("cursor", "pointer")
-    .text((d) => d.artist.length > 15 ? `${d.artist.slice(0, 14)}.` : d.artist)
+    .text((d) => d.label)
     .on("mouseenter", (_, d) => setHoverProvider(d.artist))
     .on("mousemove", (event, d) => showTip(event, `<strong>${d.artist}</strong><br>${d.country}, ${d.gender}<br>exposure share ${pct(d.exposure)}<br>train popularity ${fmt(d.trainPopularity, 5)}`))
     .on("mouseleave", () => {
@@ -3604,7 +3613,6 @@ function renderAll() {
   renderGroupControls();
   renderUserGroupControls();
   updateSelectedArtistsStatus();
-  renderUserStatsSummary();
   updateMetrics();
   renderArtistRepresentativenessAtlas();
   renderArtistTrajectory();
@@ -3726,8 +3734,8 @@ async function boot() {
   updateRangeLabels();
   updateBrushCount();
   installPanelExpanders();
-  els.apiStatus.textContent = state.experiment.source === "api" ? "api connected" : "sample data";
   renderAll();
+  checkBackendReady();
 }
 
 els.modelView.addEventListener("change", () => {
@@ -3739,7 +3747,7 @@ els.modelView.addEventListener("change", () => {
 });
 
 els.dataset.addEventListener("change", async () => {
-  els.apiStatus.textContent = "loading...";
+  setApiStatus("loading");
   state.experiment = await VistaApi.loadExperiment(els.dataset.value);
   state.models = prepareModels(state.experiment.models);
   buildCountryOptions(state.models);
@@ -3750,8 +3758,8 @@ els.dataset.addEventListener("change", async () => {
   state.selectedUser = null;
   resetArtistGroups();
   resetUserGroups();
-  els.apiStatus.textContent = state.experiment.source === "api" ? "api connected" : "sample data";
   renderAll();
+  checkBackendReady();
 });
 
 els.compare.addEventListener("click", () => {
@@ -3849,7 +3857,7 @@ els.overlapMode?.addEventListener("change", () => {
 els.runLoop.addEventListener("click", async () => {
   els.runLoop.disabled = true;
   els.runLoop.textContent = "Running...";
-  els.apiStatus.textContent = "run queued";
+  setApiStatus("run queued");
   const request = {
     n: num(els.runs.value, 1),
     dataset: els.dataset.value,
@@ -3863,7 +3871,7 @@ els.runLoop.addEventListener("click", async () => {
     const payload = await VistaApi.runLoop(request, {
       onStatus: (status) => {
         updatePendingModelTab(pendingId, status);
-        els.apiStatus.textContent = status?.status ? `run ${status.status}` : "run running";
+        setApiStatus(status?.status ? `run ${status.status}` : "run running");
       }
     });
     if (payload.models) {
@@ -3882,36 +3890,16 @@ els.runLoop.addEventListener("click", async () => {
     state.selectedArtistKeys.clear();
     state.compare = state.models.length > 1;
     state.runControlOpen = false;
-    els.apiStatus.textContent = "api connected";
+    setApiStatus("backend ready", "ready");
     renderAll();
   } catch (error) {
     removePendingModelTab(pendingId);
-    els.apiStatus.textContent = "api unavailable";
+    setApiStatus("backend unavailable", "error");
     showBackendDiagnostic("error", "Run request failed", error.message);
     alert(`The recommender backend did not create a model run yet.\n\nExpected POST dictionary:\n{ n, dataset, model, choice_model, config, artists_to_exclude }\n\n${error.message}`);
   } finally {
     els.runLoop.disabled = false;
     els.runLoop.textContent = "Create model run";
-  }
-});
-
-els.touchBackend.addEventListener("click", async () => {
-  els.touchBackend.disabled = true;
-  els.touchBackend.textContent = "Touching...";
-  try {
-    const result = await VistaApi.touchBackend();
-    els.apiStatus.textContent = result.ok ? "backend reachable" : "backend unavailable";
-    showBackendDiagnostic(
-      result.ok ? "ok" : "error",
-      result.ok ? "Backend reachable" : "Backend returned an unexpected health response",
-      `${result.url || result.backendBaseUrl || ""}<br>Status ${result.status ?? "unknown"}<br>${JSON.stringify(result.payload || result)}`
-    );
-  } catch (error) {
-    els.apiStatus.textContent = "backend unavailable";
-    showBackendDiagnostic("error", "Backend touch failed", error.message);
-  } finally {
-    els.touchBackend.disabled = false;
-    els.touchBackend.textContent = "Touch backend";
   }
 });
 

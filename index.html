@@ -249,7 +249,6 @@
               <input id="userGroupAgeMaxInput" type="number" min="0" max="100" placeholder="any">
             </label>
           </div>
-          <div id="userStatsSummary" class="selection-status"></div>
           <button id="addUserGroupButton" class="secondary">Add user group</button>
           <div id="userGroupList" class="group-list"></div>
         </section>
@@ -267,7 +266,7 @@
 
             <article class="panel user-artist-outcome">
               <div class="panel-title">
-                <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>Exposure and outcome</span>
+                <span class="title-with-icon"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>Exposure and outcome</span>
                 <span class="hint">depends on selected artist group and user cohort</span>
                 <span class="card-size-key"><span></span><span></span>size = exposure</span>
               </div>
@@ -276,7 +275,7 @@
 
             <article class="panel user-artist-evolution">
               <div class="panel-title">
-                <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>User exposure evolution</span>
+                <span class="title-with-icon"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>User exposure evolution</span>
                 <span class="hint">depends on selected artist group and user cohort</span>
                 <span class="card-size-key"><span></span><span></span>size = exposure</span>
               </div>
@@ -292,7 +291,7 @@
         <section class="panel compact run-panel">
           <div class="panel-title">
             <span class="title-with-icon"><svg class="panel-icon run-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5L7 4.5Z"/></svg>Run Control</span>
-            <span id="apiStatus" class="status-pill">sample data</span>
+            <span id="apiStatus" class="status-pill">checking backend</span>
             <button id="closeRunControlButton" class="tiny-button" type="button" aria-label="Close run control">x</button>
           </div>
           <label>
@@ -364,7 +363,6 @@
             </div>
           </label>
           <button id="runLoopButton" class="primary">Create model run</button>
-          <button id="touchBackendButton" class="secondary" type="button">Touch backend</button>
           <div id="backendDiagnostic" class="backend-diagnostic" aria-live="polite"></div>
           <div id="modelRunList" class="model-run-list"></div>
         </section>
