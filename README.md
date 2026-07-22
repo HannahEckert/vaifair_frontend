@@ -155,24 +155,26 @@ The frontend can also accept a single model-like object and will append it as a 
 
 ## 7. Data Field Names
 
-The visualization code currently expects these fields:
+The bundled local fallback now uses only `data/babyLFM5k/`. This folder is aggregate-first and is mapped into the dashboard model at load time.
 
 | Data block | Required fields |
 | --- | --- |
 | `demographics` | `user_id`, `country`, `age`, `gender` |
 | `tracks` | `track_id`, `artist`, `title`, `country`, `gender` |
-| `trainingInteractions` | `user_id:token`, `item_id:token` |
-| `runs[].topK` | `user_id`, `item_id`, `rank` |
-| `runs[].ndcg` | `user_id`, `ndcg@10` |
+| `artist_exposures.csv` | `artist`, `country`, `gender`, `train_popularity`, `iteration_N_exposure` |
+| `accepted_songs_iteration_N.csv` | `user_id`, `rank`, `exposure`, `artist`, user attributes, artist attributes |
+| `user_statistics.csv` | user attributes, `iteration_N_ndcg@10`, `iteration_N_average_pop`, `train_pop` |
+| `user_country_train_proportions.csv` | `user_id`, country proportion columns |
+| `user_gender_train_proportions.csv` | `user_id`, gender proportion columns |
 
-`accepted` is loaded if available, but the current visualizations mainly use `topK`, `ndcg`, users, tracks, and training interactions.
+API responses may still provide the older raw shape with `trainingInteractions`, `runs[].topK`, and `runs[].ndcg`; the frontend keeps that importer for backend compatibility.
 
 ## 8. Fallback Sample Data
 
 If the backend is offline, the UI loads bundled sample data from:
 
 ```text
-data/babyLFM1k/
+data/babyLFM5k/
 ```
 
-This is only for UI testing. The configured backend default remains `babyLFM5k`.
+This local fallback is now the same dataset family as the configured backend default.

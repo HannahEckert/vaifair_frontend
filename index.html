@@ -33,7 +33,7 @@
           <span id="metricBias">-</span>
         </div>
         <div class="size-key" aria-label="Point size legend">
-          <span class="size-dot small"></span><span class="size-dot large"></span><small>point size = recommendation exposure</small>
+          <span class="size-dot small"></span><span class="size-dot large"></span><small>point size = normalized exposure</small>
         </div>
       </header>
 
@@ -63,10 +63,37 @@
                 <input id="groupColorInput" type="color" value="#2f6f9f">
               </label>
             </div>
+            <div class="control-grid">
+              <label>
+                Popularity
+                <select id="groupPopularitySelect">
+                  <option value="any">Any</option>
+                  <option value="low">Low</option>
+                  <option value="middle">Middle</option>
+                  <option value="high">High</option>
+                </select>
+              </label>
+              <label>
+                Continent
+                <select id="groupContinentSelect">
+                  <option value="any">Any</option>
+                  <option value="Africa">Africa</option>
+                  <option value="Americas">Americas</option>
+                  <option value="Asia">Asia</option>
+                  <option value="Europe">Europe</option>
+                  <option value="Oceania">Oceania</option>
+                  <option value="Other regions">Other regions</option>
+                </select>
+              </label>
+            </div>
             <label>
               Artist countries
               <input id="groupCountryInput" type="text" placeholder="Type code or country name, e.g. Spain">
               <div id="countrySuggestions" class="suggestions"></div>
+            </label>
+            <label>
+              Language
+              <input id="groupLanguageInput" type="text" placeholder="optional language code or label">
             </label>
             <div class="control-grid hidden-for-artist">
               <label>
@@ -118,14 +145,12 @@
                 <option value="region">Region</option>
                 <option value="gender">Artist gender</option>
                 <option value="trainingBand">Training popularity</option>
-                <option value="exposureBand">Recommendation exposure</option>
               </select></label>
               <label>Y <select id="atlasYDimensionSelect">
                 <option value="gender" selected>Artist gender</option>
                 <option value="country">Artist country</option>
                 <option value="region">Region</option>
                 <option value="trainingBand">Training popularity</option>
-                <option value="exposureBand">Recommendation exposure</option>
               </select></label>
               <label>Group columns <select id="atlasGroupingSelect">
                 <option value="none">No grouping</option>
@@ -136,15 +161,18 @@
                 <option value="salience">Strongest bias</option>
                 <option value="under">Most under-exposed</option>
                 <option value="over">Most over-exposed</option>
-                <option value="exposure">Highest exposure</option>
                 <option value="artists">Most artists</option>
                 <option value="name">Country name</option>
               </select></label>
               <label class="atlas-check"><input id="atlasRelativeEncodingToggle" type="checkbox" checked> group-wise norm</label>
               <span class="atlas-info" aria-label="Group-wise normalization explanation">
                 <strong>i</strong>
-                <span class="atlas-info-popover">Proportional gap = (recommendation exposure share - training share) / training share. Positive values mean the group receives more recommendation exposure than expected from its training presence; negative values mean under-exposure. The three mini-bars are scaled inside each cell.</span>
+                <span class="atlas-info-popover">Proportional gap = (recommendation exposure share - selected target share) / selected target share. Positive values mean the group receives more recommendation exposure than expected from the Train or Catalog baseline; negative values mean under-exposure. The three mini-bars are scaled inside each cell.</span>
               </span>
+              <label>Target <select id="targetDistributionSelect">
+                <option value="training" selected>Train</option>
+                <option value="catalog">Catalog</option>
+              </select></label>
             </div>
             <div id="groupLens" class="chart short"></div>
           </article>
@@ -193,10 +221,37 @@
               </select>
             </label>
           </div>
+          <div class="control-grid">
+            <label>
+              Popularity
+              <select id="userPopularitySelect">
+                <option value="any">Any</option>
+                <option value="low">Low</option>
+                <option value="middle">Middle</option>
+                <option value="high">High</option>
+              </select>
+            </label>
+            <label>
+              Continent
+              <select id="userContinentSelect">
+                <option value="any">Any</option>
+                <option value="Africa">Africa</option>
+                <option value="Americas">Americas</option>
+                <option value="Asia">Asia</option>
+                <option value="Europe">Europe</option>
+                <option value="Oceania">Oceania</option>
+                <option value="Other regions">Other regions</option>
+              </select>
+            </label>
+          </div>
           <label>
             User countries
             <input id="userGroupCountryInput" type="text" placeholder="Type code or country name, e.g. Spain">
             <div id="userCountrySuggestions" class="suggestions"></div>
+          </label>
+          <label>
+            Language
+            <input id="userLanguageInput" type="text" placeholder="optional language code or label">
           </label>
           <div class="control-grid">
             <label>
@@ -208,6 +263,7 @@
               <input id="userGroupAgeMaxInput" type="number" min="0" max="100" placeholder="any">
             </label>
           </div>
+          <div id="userStatsSummary" class="selection-status"></div>
           <button id="addUserGroupButton" class="secondary">Add user group</button>
           <div id="userGroupList" class="group-list"></div>
         </section>
@@ -216,8 +272,8 @@
           <section class="user-grid">
             <article class="panel user-artist-bars">
               <div class="panel-title">
-                <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>Artist x user exposure matrix</span>
-                <span class="hint">artist color, user pattern, size as exposure</span>
+                <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>User group exposure overview</span>
+                <span class="hint">user cohorts only; point size is normalized cumulative exposure</span>
               </div>
               <div id="userArtistExposureChart" class="chart"></div>
             </article>
@@ -225,7 +281,7 @@
             <article class="panel user-artist-outcome">
               <div class="panel-title">
                 <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>Exposure and outcome</span>
-                <span class="hint">exposure share versus NDCG</span>
+                <span class="hint">depends on selected artist group and user cohort</span>
               </div>
               <div id="userArtistOutcomeChart" class="chart"></div>
             </article>
@@ -233,7 +289,7 @@
             <article class="panel user-artist-evolution">
               <div class="panel-title">
                 <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>User exposure evolution</span>
-                <span class="hint">selected artist group over iterations</span>
+                <span class="hint">depends on selected artist group and user cohort</span>
               </div>
               <div id="userArtistEvolutionChart" class="chart"></div>
             </article>
@@ -253,7 +309,7 @@
           <label>
             Dataset
             <select id="datasetSelect">
-              <option value="babyLFM1k">babyLFM1k</option>
+              <option value="babyLFM5k">babyLFM5k</option>
             </select>
           </label>
           <select id="modelViewSelect" class="visually-hidden" aria-label="Model run"></select>

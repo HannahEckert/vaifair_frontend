@@ -9,7 +9,7 @@
       experiment: "/api/experiments/{dataset}"
     },
     defaults: {
-      dataset: "babyLFM1k",
+      dataset: "babyLFM5k",
       model: "BPR",
       choice_model: "consume_all",
       config: "recbole_config_default.yaml",
@@ -17,12 +17,12 @@
       artists_to_exclude: null
     },
     options: {
-      datasets: ["babyLFM1k"],
+      datasets: ["babyLFM5k"],
       models: ["BPR"],
       choice_models: ["consume_all", "random"],
       configs: ["recbole_config_default.yaml"]
     },
-    sampleDataset: "babyLFM1k"
+    sampleDataset: "babyLFM5k"
   };
 
   let runtimeConfig = fallbackConfig;
@@ -116,39 +116,62 @@
   }
 
   async function loadSampleExperiment() {
-    const root = `./data/${runtimeConfig.sampleDataset || "babyLFM1k"}`;
-    const iterations = [1, 2, 3];
-    const [demographics, tracks, trainingInteractions] = await Promise.all([
-      fetchRows(`${root}/input/demographics.tsv`, ["country", "age", "gender", "user_id"]),
-      fetchRows(`${root}/input/tracks.tsv`, ["track_id", "artist", "title", "country", "gender"]),
-      fetchDelimited(`${root}/input/dataset.inter`, "\t")
-    ]);
+    const dataset = runtimeConfig.sampleDataset || runtimeConfig.defaults.dataset || "babyLFM5k";
+    const root = `./data/${dataset}`;
+    if (dataset === "babyLFM5k") {
+      const [demographics, tracks, userStatistics, artistExposures, userCountryTrainProportions, userGenderTrainProportions, params] = await Promise.all([
+        fetchRows(`${root}/demographics.tsv`, ["country", "age", "gender", "user_id"]),
+        fetchRows(`${root}/tracks.tsv`, ["track_id", "artist", "title", "country", "gender"]),
+        fetchDelimited(`${root}/user_statistics.csv`),
+        fetchDelimited(`${root}/artist_exposures.csv`),
+        fetchDelimited(`${root}/user_country_train_proportions.csv`),
+        fetchDelimited(`${root}/user_gender_train_proportions.csv`),
+        fetch(`${root}/params.json`).then((response) => response.ok ? response.json() : {})
+      ]);
+      const iterationSet = new Set();
+      Object.keys(artistExposures[0] || {}).forEach((key) => {
+        const match = key.match(/^iteration_(\d+)_exposure$/);
+        if (match) iterationSet.add(Number(match[1]));
+      });
+      Object.keys(userStatistics[0] || {}).forEach((key) => {
+        const match = key.match(/^iteration_(\d+)_ndcg@10$/);
+        if (match) iterationSet.add(Number(match[1]));
+      });
+      const iterations = [...iterationSet].sort((a, b) => a - b);
+      const runs = await Promise.all(iterations.map(async (iteration) => ({
+        iteration,
+        accepted: await fetchDelimited(`${root}/accepted_songs_iteration_${iteration}.csv`),
+        countryProportions: await fetchDelimited(`${root}/country_proportions_iteration_${iteration}.csv`),
+        genderProportions: await fetchDelimited(`${root}/gender_proportions_iteration_${iteration}.csv`)
+      })));
+      return {
+        source: "sample",
+        dataset,
+        models: [{
+          id: params.model || "BPR",
+          label: `${params.model || "BPR"} ${dataset}`,
+          createdAt: "sample",
+          demographics,
+          tracks,
+          userStatistics,
+          artistExposures,
+          userCountryTrainProportions,
+          userGenderTrainProportions,
+          runs
+        }]
+      };
+    }
 
-    const runs = await Promise.all(iterations.map(async (iteration) => ({
-      iteration,
-      topK: await fetchDelimited(`${root}/output/iteration_${iteration}_top_k.tsv`, "\t"),
-      accepted: await fetchDelimited(`${root}/output/iteration_${iteration}_accepted_songs.tsv`, "\t"),
-      ndcg: await fetchDelimited(`${root}/output/iteration_${iteration}_ndcg_per_user.tsv`, "\t")
-    })));
-
-    return {
-      source: "sample",
-      dataset: runtimeConfig.sampleDataset || "babyLFM1k",
-      models: [{
-        id: "BPR",
-        label: "BPR baseline",
-        createdAt: "sample",
-        demographics,
-        tracks,
-        trainingInteractions,
-        runs
-      }]
-    };
+    throw new Error(`Unsupported local dataset "${dataset}". This dashboard is configured to use only data/babyLFM5k.`);
   }
 
   function normalizeExperiment(payload, fallbackDataset) {
     if (!payload) return null;
     if (payload.results) return normalizeExperiment(payload.results, payload.parameters?.dataset || fallbackDataset);
+    if (payload.result) return normalizeExperiment(payload.result, payload.parameters?.dataset || payload.dataset || fallbackDataset);
+    if (payload.data) return normalizeExperiment(payload.data, payload.parameters?.dataset || payload.dataset || fallbackDataset);
+    if (payload.output) return normalizeExperiment(payload.output, payload.parameters?.dataset || payload.dataset || fallbackDataset);
+    if (payload.experiment) return normalizeExperiment(payload.experiment, payload.parameters?.dataset || payload.dataset || fallbackDataset);
     if (payload.models) return { source: "api", ...payload };
     if (payload.demographics && payload.tracks && payload.trainingInteractions && payload.runs) {
       return {

@@ -16,10 +16,10 @@
     "artists_to_exclude": null
   },
   "options": {
-    "datasets": ["babyLFM5k", "babyLFM1k"],
+    "datasets": ["babyLFM5k"],
     "models": ["BPR"],
     "choice_models": ["consume_all", "random"],
     "configs": ["recbole_config_default.yaml"]
   },
-  "sampleDataset": "babyLFM1k"
+  "sampleDataset": "babyLFM5k"
 }
