@@ -71,7 +71,7 @@
 
   function endpointUrl(name, params = {}) {
     if (shouldUseServerProxy()) {
-      if (name === "touch") return "/ui-api/touch";
+      if (name === "touch") return "/";
       if (name === "runLoop") return "/ui-api/run-loop";
       if (name === "runStatus") return `/ui-api/runs/${encodeURIComponent(params.job_id)}`;
       if (name === "experiment") return `/ui-api/experiments/${encodeURIComponent(params.dataset)}`;
