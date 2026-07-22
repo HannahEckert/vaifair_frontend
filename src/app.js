@@ -731,7 +731,7 @@ function prepareAggregatedModel(rawModel) {
             exposure: 0
           });
         }
-        if (!hasGlobalExposure) artistExposure.get(artistName).exposure += exposure;
+        artistExposure.get(artistName).exposure += exposure;
         return {
           user_id: userId,
           rank: num(row.rank),
@@ -1104,6 +1104,31 @@ function proportionalTargetGap(row) {
   return targetGap(row) / Math.max(targetShare(row), 0.00001);
 }
 
+function paddedZeroDomain(values, minSpan = 0.002) {
+  const finite = values.map((value) => num(value, NaN)).filter(Number.isFinite);
+  if (!finite.length) return [-minSpan, minSpan];
+  let lo = Math.min(0, d3.min(finite));
+  let hi = Math.max(0, d3.max(finite));
+  if (lo === hi) {
+    lo -= minSpan / 2;
+    hi += minSpan / 2;
+  }
+  const span = hi - lo;
+  if (span < minSpan) {
+    const mid = (lo + hi) / 2;
+    lo = mid - minSpan / 2;
+    hi = mid + minSpan / 2;
+    if (lo > 0) lo = 0;
+    if (hi < 0) hi = 0;
+  }
+  const pad = Math.max((hi - lo) * 0.16, minSpan * 0.18);
+  return [lo - pad, hi + pad];
+}
+
+function biasTickFormat(value) {
+  return Math.abs(value) < 0.01 ? d3.format("+.2%")(value) : d3.format("+.1%")(value);
+}
+
 function artistRepresentationMetric(model, group, iteration) {
   const artists = artistRowsForGroup(model, group);
   const exposureRows = artistExposureForRun(model, iteration);
@@ -1392,7 +1417,7 @@ function modelTabMeta(model) {
   if (!model || !group) return "";
   const iteration = model.runIds.includes(state.selectedIteration) ? state.selectedIteration : latestIteration(model);
   const metric = artistRepresentationMetric(model, group, iteration);
-  return `${d3.format("+.1%")(targetGap(metric))} bias`;
+  return `${biasTickFormat(targetGap(metric))} bias`;
 }
 
 function modelTabGlyph() {
@@ -2640,14 +2665,13 @@ function renderArtistTrajectory() {
   const iterations = [...new Set(data.map((row) => row.iteration))].sort(d3.ascending);
   const x = d3.scalePoint().domain(iterations).range([0, frame.innerWidth]).padding(0.45);
   const activeIteration = latestIteration(activeModel());
-  const maxGap = d3.max(data, (row) => Math.abs(targetGap(row))) || 0.1;
-  const y = d3.scaleLinear().domain([-maxGap, maxGap]).nice().range([frame.innerHeight, 0]);
+  const y = d3.scaleLinear().domain(paddedZeroDomain(data.map(targetGap), 0.002)).nice().range([frame.innerHeight, 0]);
   frame.g.append("g").attr("class", "grid").call(d3.axisLeft(y).ticks(5).tickSize(-frame.innerWidth).tickFormat(""));
   frame.g.append("g")
     .attr("class", "axis iteration-axis")
     .attr("transform", `translate(0,${frame.innerHeight})`)
     .call(d3.axisBottom(x).tickFormat((d) => d));
-  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(5).tickFormat(d3.format("+.0%")));
+  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(5).tickFormat(biasTickFormat));
   frame.g.append("line")
     .attr("x1", 0).attr("x2", frame.innerWidth)
     .attr("y1", y(0)).attr("y2", y(0))
@@ -3378,9 +3402,10 @@ function renderUserArtistEvolution() {
   const frame = chartFrame("#userArtistEvolutionChart", { top: 18, right: 122, bottom: 36, left: 50 });
   addUserPatternDefs(frame.svg, userGroups, colors.ink);
   const x = d3.scalePoint().domain(iterations).range([0, frame.innerWidth]).padding(0.35);
-  const biasExtent = d3.extent(series.flatMap((s) => s.values), (d) => d.exposureBias);
-  const biasMaxAbs = Math.max(Math.abs(biasExtent[0] || 0), Math.abs(biasExtent[1] || 0), 0.01);
-  const y = d3.scaleLinear().domain([-biasMaxAbs, biasMaxAbs]).nice().range([frame.innerHeight, 0]);
+  const y = d3.scaleLinear()
+    .domain(paddedZeroDomain(series.flatMap((s) => s.values).map((d) => d.exposureBias), 0.002))
+    .nice()
+    .range([frame.innerHeight, 0]);
   const line = d3.line()
     .x((d) => x(d.iteration))
     .y((d) => y(d.exposureBias))
@@ -3392,7 +3417,7 @@ function renderUserArtistEvolution() {
     .attr("y1", y(0)).attr("y2", y(0))
     .attr("stroke", colors.avgInk)
     .attr("stroke-dasharray", "4 4");
-  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(4).tickFormat(d3.format("+.0%")));
+  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(4).tickFormat(biasTickFormat));
   frame.g.append("g").attr("class", "axis iteration-axis")
     .attr("transform", `translate(0,${frame.innerHeight})`)
     .call(d3.axisBottom(x).tickFormat((d) => d));
