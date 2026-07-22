@@ -8,25 +8,33 @@
   </head>
   <body>
     <div class="app-shell">
-      <aside class="sidebar">
+      <header class="topbar">
         <div class="brand">
           <div>
             <h1>VISTA</h1>
             <p>Model run studio</p>
           </div>
+          <button id="tourStartButton" class="tour-start" type="button">Tour</button>
         </div>
-
-        <div class="metric-strip">
-          <div><span id="metricUsers">-</span><small>users in focus</small></div>
-          <div><span id="metricRuns">-</span><small>runs</small></div>
-          <div><span id="metricNdcg">-</span><small>latest NDCG@10</small></div>
-          <div><span id="metricBias">-</span><small>latest drift</small></div>
+        <nav id="modelTabs" class="model-tabs" aria-label="Model tabs"></nav>
+        <button id="compareButton" class="view-switch compare-top" disabled>Compare models</button>
+        <div class="header-metrics visually-hidden" aria-hidden="true">
+          <span id="metricUsers">-</span>
+          <span id="metricRuns">-</span>
+          <span id="metricNdcg">-</span>
+          <span id="metricBias">-</span>
         </div>
+        <div class="size-key" aria-label="Point size legend">
+          <span class="size-dot small"></span><span class="size-dot large"></span><small>point size = recommendation exposure</small>
+        </div>
+      </header>
 
-        <div class="sidebar-panels">
-          <section class="panel compact group-panel">
+      <section class="model-tab-frame">
+        <div class="model-tab-content">
+      <section class="artist-band">
+        <section class="panel compact group-panel artist-band-panel">
             <div class="panel-title">
-              <span class="title-with-icon"><svg class="panel-icon group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Group Builder</span>
+              <span class="title-with-icon"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg>Artist Group Builder</span>
             </div>
             <label>
               Group name
@@ -37,8 +45,8 @@
                 Gender
                 <select id="groupGenderSelect">
                   <option value="any">Any</option>
-                  <option value="f">Female users</option>
-                  <option value="m">Male users</option>
+                  <option value="f">Female artists</option>
+                  <option value="m">Male artists</option>
                   <option value="o">Other gender</option>
                 </select>
               </label>
@@ -48,11 +56,11 @@
               </label>
             </div>
             <label>
-              Countries
+              Artist countries
               <input id="groupCountryInput" type="text" placeholder="Type code or country name, e.g. Spain">
               <div id="countrySuggestions" class="suggestions"></div>
             </label>
-            <div class="control-grid">
+            <div class="control-grid hidden-for-artist">
               <label>
                 Min age
                 <input id="groupAgeMinInput" type="number" min="0" max="100" placeholder="any">
@@ -62,170 +70,251 @@
                 <input id="groupAgeMaxInput" type="number" min="0" max="100" placeholder="any">
               </label>
             </div>
-            <button id="addGroupButton" class="secondary">Add group</button>
-            <button id="addBrushedGroupButton" class="secondary" disabled>Add brushed users</button>
+            <button id="addGroupButton" class="secondary">Add artist group</button>
+            <div class="selection-status">
+              <span id="selectedArtistsStatus">0 selected artists</span>
+              <button id="clearArtistSelectionButton" class="tiny-button" type="button">clear</button>
+            </div>
+            <button id="addBrushedGroupButton" class="secondary hidden-for-artist" disabled>Add brushed users</button>
             <div id="groupList" class="group-list"></div>
           </section>
 
-          <section class="panel compact run-panel">
-            <div class="panel-title">
-              <span class="title-with-icon"><svg class="panel-icon run-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5L7 4.5Z"/></svg>Run Control</span>
-              <span id="apiStatus" class="status-pill">sample data</span>
-            </div>
-            <label>
-              Dataset
-              <select id="datasetSelect">
-                <option value="babyLFM1k">babyLFM1k</option>
-              </select>
-            </label>
-            <select id="modelViewSelect" class="visually-hidden" aria-label="Model run"></select>
-            <div class="control-grid">
-              <label>
-                Runs
-                <input id="iterationInput" type="number" min="1" max="30" value="1">
-              </label>
-              <label>
-                Model
-                <select id="modelSelect">
-                  <option>BPR</option>
-                </select>
-              </label>
-            </div>
-            <label>
-              Choice model
-              <select id="choiceModelSelect">
-                <option value="consume_all">consume_all</option>
-                <option value="random">random</option>
-              </select>
-            </label>
-            <label>
-              Config file
-              <select id="configFileSelect">
-                <option value="recbole_config_default.yaml">recbole_config_default.yaml</option>
-              </select>
-            </label>
-            <label>
-              Exclude artists
-              <input id="artistsExcludeInput" type="text" placeholder="optional, comma-separated">
-            </label>
-            <div class="run-divider"></div>
-            <label>
-              Intervention label
-              <input id="interventionNameInput" type="text" value="Exposure rebalancing">
-            </label>
-            <label>
-              Provider exposure weight
-              <div class="range-row">
-                <span>0</span>
-                <input id="exposureWeight" type="range" min="0" max="100" value="35">
-                <span>100</span>
-                <strong id="exposureWeightValue">35</strong>
-              </div>
-            </label>
-            <label>
-              Accuracy preservation
-              <div class="range-row">
-                <span>0</span>
-                <input id="accuracyWeight" type="range" min="0" max="100" value="70">
-                <span>100</span>
-                <strong id="accuracyWeightValue">70</strong>
-              </div>
-            </label>
-            <label>
-              Popularity dampening
-              <div class="range-row">
-                <span>0</span>
-                <input id="popularityWeight" type="range" min="0" max="100" value="25">
-                <span>100</span>
-                <strong id="popularityWeightValue">25</strong>
-              </div>
-            </label>
-            <button id="runLoopButton" class="primary">Create model run</button>
-            <button id="touchBackendButton" class="secondary" type="button">Touch backend</button>
-            <button id="compareButton" class="view-switch" disabled>Compare models</button>
-            <div id="modelRunList" class="model-run-list"></div>
-          </section>
-        </div>
-      </aside>
-
-      <main class="workspace">
+      <main class="artist-workspace">
         <section class="main-grid">
           <article class="panel panel-group group-trajectory">
             <div class="panel-title">
-              <span class="title-with-icon"><svg class="panel-icon group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Group trajectory braid</span>
-              <span class="hint">brush the timeline to filter every view</span>
+              <span class="title-with-icon"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg>Artist group evolution</span>
+              <span class="hint">bias over iterations</span>
             </div>
             <div id="trajectoryChart" class="chart xlarge"></div>
           </article>
 
           <article class="panel panel-group group-map">
             <div class="panel-title">
-              <span class="title-with-icon"><svg class="panel-icon group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Group outcome map</span>
-              <span class="hint">circle size = users in group</span>
+              <span class="title-with-icon"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg>Representativeness atlas</span>
+              <span class="hint">countries across x, gender down y; neutral bars show catalog, training, exposure</span>
+              <button id="atlasGenderToggle" class="tiny-button atlas-toggle" type="button">show more genders</button>
+              <span class="atlas-bias-key" aria-label="Bias color scale from under-exposed to over-exposed">
+                <span>under</span><span class="atlas-bias-ramp"></span><span>over</span>
+              </span>
+              <span class="atlas-bar-key" aria-label="Cell bar legend for catalog, training, and recommendation exposure">
+                <span class="atlas-mini-cell"><i></i><i></i><i></i></span>
+                <span><b class="legend-dot legend-catalog"></b>catalog</span>
+                <span><b class="legend-dot legend-training"></b>training</span>
+                <span><b class="legend-dot legend-rec"></b>rec.</span>
+              </span>
+            </div>
+            <div class="chart-toolbar atlas-controls">
+              <label>X <select id="atlasXDimensionSelect">
+                <option value="country" selected>Artist country</option>
+                <option value="region">Region</option>
+                <option value="gender">Artist gender</option>
+                <option value="trainingBand">Training popularity</option>
+                <option value="exposureBand">Recommendation exposure</option>
+              </select></label>
+              <label>Y <select id="atlasYDimensionSelect">
+                <option value="gender" selected>Artist gender</option>
+                <option value="country">Artist country</option>
+                <option value="region">Region</option>
+                <option value="trainingBand">Training popularity</option>
+                <option value="exposureBand">Recommendation exposure</option>
+              </select></label>
+              <label>Group columns <select id="atlasGroupingSelect">
+                <option value="none">No grouping</option>
+                <option value="region" selected>By region</option>
+                <option value="direction">By gap direction</option>
+              </select></label>
+              <label>Order countries <select id="atlasOrderSelect">
+                <option value="salience">Strongest bias</option>
+                <option value="under">Most under-exposed</option>
+                <option value="over">Most over-exposed</option>
+                <option value="exposure">Highest exposure</option>
+                <option value="artists">Most artists</option>
+                <option value="name">Country name</option>
+              </select></label>
+              <label class="atlas-check"><input id="atlasRelativeEncodingToggle" type="checkbox" checked> group-wise norm</label>
+              <span class="atlas-info" aria-label="Group-wise normalization explanation">
+                <strong>i</strong>
+                <span class="atlas-info-popover">Proportional gap = (recommendation exposure share - training share) / training share. Positive values mean the group receives more recommendation exposure than expected from its training presence; negative values mean under-exposure. The three mini-bars are scaled inside each cell.</span>
+              </span>
             </div>
             <div id="groupLens" class="chart short"></div>
           </article>
 
-          <article class="panel panel-user user-sketch">
-            <div class="panel-title">
-              <span class="title-with-icon"><span class="panel-icon user-icon"></span>User group sketchpad</span>
-              <span class="hint">brush users, then add them as a group</span>
-            </div>
-            <div class="chart-toolbar">
-              <label>X <select id="sketchXSelect"></select></label>
-              <label>Y <select id="sketchYSelect"></select></label>
-              <span id="brushCount" class="hint">0 brushed</span>
-            </div>
-            <div id="userScatter" class="chart large"></div>
-          </article>
-
           <article class="panel panel-provider provider-overview">
             <div class="panel-title">
-              <span class="title-with-icon"><span class="panel-icon provider-icon"></span>Provider exposure field</span>
-              <span class="hint">neutral provider overview</span>
+              <span class="title-with-icon"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg>Artist exposure field</span>
+              <span class="hint">popularity baseline versus recommendation exposure</span>
             </div>
             <div id="artistScatter" class="chart"></div>
           </article>
 
-          <article class="panel panel-provider provider-ranks">
-            <div class="panel-title">
-              <span class="title-with-icon"><span class="panel-icon provider-icon"></span>Top-10 provider matrix</span>
-              <span class="hint">rank inside average and created groups</span>
-            </div>
-            <div id="providerGlyphs" class="chart"></div>
-          </article>
-
-          <article class="panel panel-group set-overlap">
-            <div class="panel-title">
-              <span class="title-with-icon"><svg class="panel-icon group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Group top-10 overlap</span>
-              <span class="hint">shared and group-specific recommendations</span>
-            </div>
-            <div class="chart-toolbar compact">
-              <label>Object <select id="overlapModeSelect">
-                <option value="artist">Artists</option>
-                <option value="song">Songs</option>
-              </select></label>
-            </div>
-            <div id="setOverlap" class="chart"></div>
-          </article>
-
-          <article class="panel panel-group group-bars" id="groupBarsPanel">
-            <div class="panel-title">
-              <span class="title-with-icon"><svg class="panel-icon group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Group metric bars</span>
-              <span class="hint">latest run, average plus created groups</span>
-            </div>
-            <div id="groupBars" class="chart"></div>
-          </article>
-
-          <article class="panel panel-user user-detail">
-            <div class="panel-title">
-              <span class="title-with-icon"><span class="panel-icon user-icon"></span>User drilldown</span>
-              <span id="selectedUserLabel" class="hint">select a point</span>
-            </div>
-            <div id="userPanel" class="user-panel"></div>
-          </article>
         </section>
       </main>
+      </section>
+
+      <section class="user-band">
+        <section class="panel compact group-panel user-band-panel">
+          <div class="panel-title">
+            <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>User Group Builder</span>
+          </div>
+          <label>
+            Group name
+            <input id="userGroupNameInput" type="text" value="User group A">
+          </label>
+          <div class="control-grid">
+            <label>
+              Gender
+              <select id="userGroupGenderSelect">
+                <option value="any">Any</option>
+                <option value="f">Female users</option>
+                <option value="m">Male users</option>
+                <option value="o">Other gender</option>
+              </select>
+            </label>
+            <label>
+              Pattern
+              <select id="userGroupPatternSelect">
+                <option value="diagonal">Diagonal</option>
+                <option value="vertical">Vertical</option>
+                <option value="horizontal">Horizontal</option>
+                <option value="dots">Dots</option>
+                <option value="cross">Crosshatch</option>
+                <option value="grid">Grid</option>
+                <option value="steep">Steep lines</option>
+              </select>
+            </label>
+          </div>
+          <label>
+            User countries
+            <input id="userGroupCountryInput" type="text" placeholder="Type code or country name, e.g. Spain">
+            <div id="userCountrySuggestions" class="suggestions"></div>
+          </label>
+          <div class="control-grid">
+            <label>
+              Min age
+              <input id="userGroupAgeMinInput" type="number" min="0" max="100" placeholder="any">
+            </label>
+            <label>
+              Max age
+              <input id="userGroupAgeMaxInput" type="number" min="0" max="100" placeholder="any">
+            </label>
+          </div>
+          <button id="addUserGroupButton" class="secondary">Add user group</button>
+          <div id="userGroupList" class="group-list"></div>
+        </section>
+
+        <main class="user-workspace">
+          <section class="user-grid">
+            <article class="panel user-artist-bars">
+              <div class="panel-title">
+                <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>Artist x user exposure matrix</span>
+                <span class="hint">artist color, user pattern, size as exposure</span>
+              </div>
+              <div id="userArtistExposureChart" class="chart"></div>
+            </article>
+
+            <article class="panel user-artist-outcome">
+              <div class="panel-title">
+                <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>Exposure and outcome</span>
+                <span class="hint">exposure share versus NDCG</span>
+              </div>
+              <div id="userArtistOutcomeChart" class="chart"></div>
+            </article>
+
+            <article class="panel user-artist-evolution">
+              <div class="panel-title">
+                <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>User exposure evolution</span>
+                <span class="hint">selected artist group over iterations</span>
+              </div>
+              <div id="userArtistEvolutionChart" class="chart"></div>
+            </article>
+          </section>
+        </main>
+      </section>
+        </div>
+      </section>
+
+      <aside id="runControlDrawer" class="run-control-drawer" aria-hidden="true">
+        <section class="panel compact run-panel">
+          <div class="panel-title">
+            <span class="title-with-icon"><svg class="panel-icon run-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5L7 4.5Z"/></svg>Run Control</span>
+            <span id="apiStatus" class="status-pill">sample data</span>
+            <button id="closeRunControlButton" class="tiny-button" type="button" aria-label="Close run control">x</button>
+          </div>
+          <label>
+            Dataset
+            <select id="datasetSelect">
+              <option value="babyLFM1k">babyLFM1k</option>
+            </select>
+          </label>
+          <select id="modelViewSelect" class="visually-hidden" aria-label="Model run"></select>
+          <div class="control-grid">
+            <label>
+              Runs
+              <input id="iterationInput" type="number" min="1" max="30" value="1">
+            </label>
+            <label>
+              Model
+              <select id="modelSelect">
+                <option>BPR</option>
+              </select>
+            </label>
+          </div>
+          <label>
+            Choice model
+            <select id="choiceModelSelect">
+              <option value="consume_all">consume_all</option>
+              <option value="random">random</option>
+            </select>
+          </label>
+          <label>
+            Config file
+            <select id="configFileSelect">
+              <option value="recbole_config_default.yaml">recbole_config_default.yaml</option>
+            </select>
+          </label>
+          <label>
+            Exclude artists
+            <input id="artistsExcludeInput" type="text" placeholder="optional, comma-separated">
+          </label>
+          <div class="run-divider"></div>
+          <label>
+            Intervention label
+            <input id="interventionNameInput" type="text" value="Exposure rebalancing">
+          </label>
+          <label>
+            Provider exposure weight
+            <div class="range-row">
+              <span>0</span>
+              <input id="exposureWeight" type="range" min="0" max="100" value="35">
+              <span>100</span>
+              <strong id="exposureWeightValue">35</strong>
+            </div>
+          </label>
+          <label>
+            Accuracy preservation
+            <div class="range-row">
+              <span>0</span>
+              <input id="accuracyWeight" type="range" min="0" max="100" value="70">
+              <span>100</span>
+              <strong id="accuracyWeightValue">70</strong>
+            </div>
+          </label>
+          <label>
+            Popularity dampening
+            <div class="range-row">
+              <span>0</span>
+              <input id="popularityWeight" type="range" min="0" max="100" value="25">
+              <span>100</span>
+              <strong id="popularityWeightValue">25</strong>
+            </div>
+          </label>
+          <button id="runLoopButton" class="primary">Create model run</button>
+          <button id="touchBackendButton" class="secondary" type="button">Touch backend</button>
+          <div id="modelRunList" class="model-run-list"></div>
+        </section>
+      </aside>
     </div>
 
     <div id="panelModal" class="panel-modal" aria-hidden="true">
@@ -234,6 +323,22 @@
         <button class="panel-modal-close" type="button" data-close-modal aria-label="Close enlarged panel">x</button>
         <div id="panelModalBody" class="panel-modal-body"></div>
       </div>
+    </div>
+    <div id="tourOverlay" class="tour-overlay" aria-hidden="true">
+      <div class="tour-dim"></div>
+      <div id="tourSpotlight" class="tour-spotlight"></div>
+      <section id="tourCard" class="tour-card" role="dialog" aria-modal="true" aria-labelledby="tourTitle">
+        <div class="tour-card-head">
+          <span id="tourCount" class="tour-count">1 / 1</span>
+          <button id="tourCloseButton" class="tiny-button" type="button" aria-label="Close tour">x</button>
+        </div>
+        <h2 id="tourTitle">Tour</h2>
+        <p id="tourBody"></p>
+        <div class="tour-actions">
+          <button id="tourBackButton" class="secondary" type="button">Back</button>
+          <button id="tourNextButton" class="primary" type="button">Next</button>
+        </div>
+      </section>
     </div>
     <div id="tooltip" class="tooltip"></div>
     <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>

@@ -8,7 +8,7 @@
       experiment: "/api/experiments/{dataset}"
     },
     defaults: {
-      dataset: "babyLFM5k",
+      dataset: "babyLFM1k",
       model: "BPR",
       choice_model: "consume_all",
       config: "recbole_config_default.yaml",
@@ -16,7 +16,7 @@
       artists_to_exclude: null
     },
     options: {
-      datasets: ["babyLFM5k", "babyLFM1k"],
+      datasets: ["babyLFM1k"],
       models: ["BPR"],
       choice_models: ["consume_all", "random"],
       configs: ["recbole_config_default.yaml"]

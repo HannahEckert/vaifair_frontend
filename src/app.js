@@ -3,21 +3,34 @@ const state = {
   models: [],
   activeModelId: null,
   compare: false,
+  runControlOpen: false,
   groups: [],
+  userGroups: [],
   focusGroupId: "all",
+  focusUserGroupId: "all-users",
   iterationRange: null,
+  selectedIteration: null,
   selectedUser: null,
+  selectedArtistKeys: new Set(),
   countryOptions: [],
   brushedUserIds: new Set(),
   sketchX: "ndcg",
   sketchY: "drift",
   overlapMode: "artist",
   hoverGroupId: null,
-  hoverProviderLabel: null
+  hoverProviderLabel: null,
+  showExtendedArtistGenders: false,
+  atlasOrder: "salience",
+  atlasGrouping: "region",
+  atlasX: "country",
+  atlasY: "gender",
+  atlasRelativeEncoding: true,
+  tourOpen: false,
+  tourStep: 0
 };
 
 const palette = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#785EF0"];
-const colors = { ink: "#1f2528", muted: "#667075", line: "#d8ddd7", avg: "#c3cac5", avgInk: "#77827b", pale: "#eef0ec" };
+const colors = { ink: "#1f2528", muted: "#667075", line: "#d8ddd7", avg: "#c3cac5", avgInk: "#77827b", pale: "#eef0ec", paper: "#fbfcfa", blue: "#2f6f9f", red: "#b35a4a" };
 const countryNames = {
   AR: "Argentina", AT: "Austria", AU: "Australia", BA: "Bosnia and Herzegovina", BE: "Belgium",
   BR: "Brazil", BY: "Belarus", CA: "Canada", CH: "Switzerland", CO: "Colombia", DE: "Germany",
@@ -29,6 +42,13 @@ const countryNames = {
   ZA: "South Africa"
 };
 const countryAliases = { SP: "ES", SPAIN: "ES", ENGLAND: "UK", BRITAIN: "UK", USA: "US", AMERICA: "US" };
+const countryRegions = {
+  AR: "Americas", BR: "Americas", CA: "Americas", CO: "Americas", JM: "Americas", MX: "Americas", US: "Americas", UY: "Americas", VE: "Americas",
+  AT: "Europe", BA: "Europe", BE: "Europe", BY: "Europe", CH: "Europe", DE: "Europe", DK: "Europe", EE: "Europe", ES: "Europe", FI: "Europe", FR: "Europe", IE: "Europe", IS: "Europe", IT: "Europe", MC: "Europe", NL: "Europe", NO: "Europe", PL: "Europe", RO: "Europe", SE: "Europe", UK: "Europe",
+  IL: "Asia", IN: "Asia", JP: "Asia", KR: "Asia",
+  NG: "Africa", SN: "Africa", ZA: "Africa",
+  AU: "Oceania", NZ: "Oceania"
+};
 const sketchAxes = [
   { key: "ndcg", label: "NDCG@10" },
   { key: "drift", label: "Recommendation drift" },
@@ -42,6 +62,9 @@ const els = {
   apiStatus: document.querySelector("#apiStatus"),
   dataset: document.querySelector("#datasetSelect"),
   modelView: document.querySelector("#modelViewSelect"),
+  modelTabs: document.querySelector("#modelTabs"),
+  runControlDrawer: document.querySelector("#runControlDrawer"),
+  closeRunControl: document.querySelector("#closeRunControlButton"),
   modelRunList: document.querySelector("#modelRunList"),
   runs: document.querySelector("#iterationInput"),
   model: document.querySelector("#modelSelect"),
@@ -60,7 +83,18 @@ const els = {
   groupAgeMax: document.querySelector("#groupAgeMaxInput"),
   addGroup: document.querySelector("#addGroupButton"),
   addBrushedGroup: document.querySelector("#addBrushedGroupButton"),
+  selectedArtistsStatus: document.querySelector("#selectedArtistsStatus"),
+  clearArtistSelection: document.querySelector("#clearArtistSelectionButton"),
   groupList: document.querySelector("#groupList"),
+  userGroupName: document.querySelector("#userGroupNameInput"),
+  userGroupGender: document.querySelector("#userGroupGenderSelect"),
+  userGroupPattern: document.querySelector("#userGroupPatternSelect"),
+  userGroupCountry: document.querySelector("#userGroupCountryInput"),
+  userCountrySuggestions: document.querySelector("#userCountrySuggestions"),
+  userGroupAgeMin: document.querySelector("#userGroupAgeMinInput"),
+  userGroupAgeMax: document.querySelector("#userGroupAgeMaxInput"),
+  addUserGroup: document.querySelector("#addUserGroupButton"),
+  userGroupList: document.querySelector("#userGroupList"),
   sketchX: document.querySelector("#sketchXSelect"),
   sketchY: document.querySelector("#sketchYSelect"),
   overlapMode: document.querySelector("#overlapModeSelect"),
@@ -72,8 +106,86 @@ const els = {
   popularityWeight: document.querySelector("#popularityWeight"),
   popularityWeightValue: document.querySelector("#popularityWeightValue"),
   interventionName: document.querySelector("#interventionNameInput"),
+  atlasOrder: document.querySelector("#atlasOrderSelect"),
+  atlasGrouping: document.querySelector("#atlasGroupingSelect"),
+  atlasX: document.querySelector("#atlasXDimensionSelect"),
+  atlasY: document.querySelector("#atlasYDimensionSelect"),
+  atlasRelativeEncoding: document.querySelector("#atlasRelativeEncodingToggle"),
+  tourStart: document.querySelector("#tourStartButton"),
+  tourOverlay: document.querySelector("#tourOverlay"),
+  tourSpotlight: document.querySelector("#tourSpotlight"),
+  tourCard: document.querySelector("#tourCard"),
+  tourCount: document.querySelector("#tourCount"),
+  tourTitle: document.querySelector("#tourTitle"),
+  tourBody: document.querySelector("#tourBody"),
+  tourBack: document.querySelector("#tourBackButton"),
+  tourNext: document.querySelector("#tourNextButton"),
+  tourClose: document.querySelector("#tourCloseButton"),
   tooltip: document.querySelector("#tooltip")
 };
+
+const tourSteps = [
+  {
+    selector: ".model-tabs",
+    title: "Model state and focus",
+    body: "Each tab represents one model run. The tab records the currently focused artist group, selected iteration, artist count, and observed exposure-bias gap."
+  },
+  {
+    selectors: [".artist-band-panel", ".artist-workspace"],
+    title: "Artist-side analysis band",
+    body: "The upper band supports the investigation of exposure bias and intersectionality among artists. It combines artist-group construction with linked views for representativeness, exposure, and temporal bias development."
+  },
+  {
+    selector: ".artist-band-panel",
+    title: "Define artist groups",
+    body: "Construct analytical artist groups from gender, country, or selected individual artists. The assigned color encodes artist-group identity consistently across the artist-side views."
+  },
+  {
+    selector: ".group-map",
+    title: "Assess representativeness",
+    body: "The atlas provides the primary diagnostic overview. Each cell contrasts catalog presence, historical training presence, and recommendation exposure; color encodes proportional under- or over-exposure."
+  },
+  {
+    selector: ".provider-overview",
+    title: "Inspect artist-level exposure",
+    body: "The exposure field relates recommendation exposure to training popularity at the artist level. Click an artist to create a focused group, or hold Shift to add artists to the active group."
+  },
+  {
+    selector: ".group-trajectory",
+    title: "Trace bias over iterations",
+    body: "The evolution view shows how artist-group exposure bias changes across iterations. Selecting an iteration updates all linked views to the corresponding model state."
+  },
+  {
+    selectors: [".user-band-panel", ".user-workspace"],
+    title: "User-side dependency band",
+    body: "The lower band examines how exposure bias depends on user cohorts. Its views are conditioned on the previously defined artist groups, making user-side consequences of artist representativeness visible."
+  },
+  {
+    selector: ".user-band-panel",
+    title: "Define user cohorts",
+    body: "User groups are specified independently from artist groups. Pattern encodings distinguish user cohorts while preserving color for artist-group identity."
+  },
+  {
+    selector: ".user-artist-bars",
+    title: "Relate artist and user groups",
+    body: "This matrix compares all created artist groups against all user cohorts. Mark size encodes the share of recommendation exposure directed toward the selected artist group."
+  },
+  {
+    selector: ".user-artist-outcome",
+    title: "Relate exposure and outcome",
+    body: "This view links selected-artist exposure to recommendation quality. It supports assessing whether representativeness differences coincide with user-side performance changes."
+  },
+  {
+    selector: ".user-artist-evolution",
+    title: "Evaluate user-side dynamics",
+    body: "The lower evolution view tracks selected-artist exposure for user cohorts across iterations, making temporal differences between cohorts visible."
+  },
+  {
+    selector: ".model-tab-add",
+    title: "Create an intervention run",
+    body: "Open Run Control from the plus tab to configure an intervention and request a new model run. Existing artist and user group definitions remain available for subsequent comparison."
+  }
+];
 
 function num(value, fallback = 0) {
   const n = Number(value);
@@ -86,6 +198,10 @@ function fmt(value, digits = 3) {
 
 function pct(value) {
   return d3.format(".1%")(num(value));
+}
+
+function exposureRadiusScale(maxValue, range = [3, 12]) {
+  return d3.scaleSqrt().domain([0, Math.max(0.00001, maxValue || 0)]).range(range);
 }
 
 function cleanId(value) {
@@ -143,6 +259,27 @@ function chartFrame(selector, margin = { top: 20, right: 24, bottom: 34, left: 4
   };
 }
 
+function squareChartFrame(selector, margin = { top: 20, right: 24, bottom: 34, left: 48 }) {
+  const node = document.querySelector(selector);
+  node.innerHTML = "";
+  const width = node.clientWidth || 320;
+  const height = node.clientHeight || 320;
+  const size = Math.max(120, Math.min(width, height));
+  const svg = d3.select(node).append("svg")
+    .attr("viewBox", [0, 0, size, size])
+    .attr("width", size)
+    .attr("height", size);
+  return {
+    svg,
+    width: size,
+    height: size,
+    margin,
+    innerWidth: size - margin.left - margin.right,
+    innerHeight: size - margin.top - margin.bottom,
+    g: svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`)
+  };
+}
+
 function addAxisLabels(frame, xLabel, yLabel) {
   frame.g.append("text")
     .attr("class", "axis-label")
@@ -183,24 +320,33 @@ function parseCountries(raw) {
 }
 
 function renderCountrySuggestions() {
-  const parts = els.groupCountry.value.split(",");
+  renderCountrySuggestionsFor(els.groupCountry, els.countrySuggestions);
+}
+
+function renderUserCountrySuggestions() {
+  renderCountrySuggestionsFor(els.userGroupCountry, els.userCountrySuggestions);
+}
+
+function renderCountrySuggestionsFor(input, container) {
+  if (!input || !container) return;
+  const parts = input.value.split(",");
   const query = parts[parts.length - 1].trim().toUpperCase();
   if (!query) {
-    els.countrySuggestions.innerHTML = "";
+    container.innerHTML = "";
     return;
   }
   const aliased = countryAliases[query];
   const matches = state.countryOptions
     .filter((option) => option.search.includes(query) || option.code === aliased)
     .slice(0, 6);
-  els.countrySuggestions.innerHTML = matches.map((option) => (
+  container.innerHTML = matches.map((option) => (
     `<button type="button" class="suggestion-button" data-country="${option.code}">${option.name} (${option.code})</button>`
   )).join("");
-  els.countrySuggestions.querySelectorAll("[data-country]").forEach((button) => {
+  container.querySelectorAll("[data-country]").forEach((button) => {
     button.addEventListener("click", () => {
       parts[parts.length - 1] = ` ${button.dataset.country}`;
-      els.groupCountry.value = parts.map((part) => part.trim()).filter(Boolean).join(", ");
-      els.countrySuggestions.innerHTML = "";
+      input.value = parts.map((part) => part.trim()).filter(Boolean).join(", ");
+      container.innerHTML = "";
     });
   });
 }
@@ -226,9 +372,19 @@ function updateRangeLabels() {
   els.popularityWeightValue.textContent = els.popularityWeight.value;
 }
 
+function resetArtistGroups() {
+  state.groups = [{ id: "all", name: "All artists", color: colors.avg, gender: "any", countries: [], ageMin: null, ageMax: null }];
+  state.focusGroupId = "all";
+}
+
+function resetUserGroups() {
+  state.userGroups = [{ id: "all-users", name: "All users", pattern: "solid", gender: "any", countries: [], ageMin: null, ageMax: null }];
+  state.focusUserGroupId = "all-users";
+}
+
 function updateBrushCount() {
-  els.brushCount.textContent = `${state.brushedUserIds.size} brushed`;
-  els.addBrushedGroup.disabled = state.brushedUserIds.size === 0;
+  if (els.brushCount) els.brushCount.textContent = `${state.brushedUserIds.size} brushed`;
+  if (els.addBrushedGroup) els.addBrushedGroup.disabled = state.brushedUserIds.size === 0;
 }
 
 function fillSelect(select, values, selected) {
@@ -250,6 +406,110 @@ function parseArtistsToExclude(raw) {
   return values.length ? values : null;
 }
 
+function genderCode(value) {
+  const gender = String(value || "").toLowerCase();
+  if (gender.startsWith("f")) return "f";
+  if (gender.startsWith("m")) return "m";
+  if (gender.startsWith("o")) return "o";
+  return gender || "unknown";
+}
+
+function genderLabel(value) {
+  const code = genderCode(value);
+  if (code === "f") return "female";
+  if (code === "m") return "male";
+  if (code === "o") return "other";
+  return value || "unknown";
+}
+
+function countryGroupLabel(country, row = {}) {
+  if (state.atlasGrouping === "region") return countryRegions[country] || "Other regions";
+  if (state.atlasGrouping === "direction") {
+    if (row.gapTraining < -0.002) return "under-exposed";
+    if (row.gapTraining > 0.002) return "over-exposed";
+    return "near baseline";
+  }
+  return "";
+}
+
+function compareAtlasCountries(a, b) {
+  const gapKey = state.atlasRelativeEncoding ? "proportionalGap" : "gapTraining";
+  if (state.atlasOrder === "under") return d3.ascending(a[gapKey], b[gapKey]) || d3.ascending(a.country, b.country);
+  if (state.atlasOrder === "over") return d3.descending(a[gapKey], b[gapKey]) || d3.ascending(a.country, b.country);
+  if (state.atlasOrder === "exposure") return d3.descending(a.recShare, b.recShare) || d3.ascending(a.country, b.country);
+  if (state.atlasOrder === "artists") return d3.descending(a.artists, b.artists) || d3.ascending(a.country, b.country);
+  if (state.atlasOrder === "name") return d3.ascending(countryNames[a.country] || a.country, countryNames[b.country] || b.country);
+  return d3.descending(a.salience, b.salience) || d3.ascending(a.country, b.country);
+}
+
+const atlasDimensions = {
+  country: {
+    label: "artist country",
+    value: (artist) => String(artist.country || "unknown").toUpperCase(),
+    format: (value) => countryNames[value] || value,
+    order: (a, b) => d3.ascending(countryNames[a] || a, countryNames[b] || b)
+  },
+  region: {
+    label: "artist region",
+    value: (artist) => countryRegions[String(artist.country || "").toUpperCase()] || "Other regions",
+    format: (value) => value,
+    order: d3.ascending
+  },
+  gender: {
+    label: "artist gender",
+    value: (artist) => genderCode(artist.gender),
+    format: genderLabel,
+    order: (a, b) => {
+      const order = ["f", "m", "o", "unknown"];
+      return d3.ascending(order.indexOf(a) < 0 ? 99 : order.indexOf(a), order.indexOf(b) < 0 ? 99 : order.indexOf(b));
+    }
+  },
+  trainingBand: {
+    label: "training popularity",
+    value: (artist) => popularityBand(artist.trainingPopularity),
+    format: (value) => value,
+    order: bandOrder
+  },
+  exposureBand: {
+    label: "recommendation exposure",
+    value: (artist, exposed) => popularityBand(exposed?.exposure || 0),
+    format: (value) => value,
+    order: bandOrder
+  }
+};
+
+function popularityBand(value) {
+  const v = num(value);
+  if (v <= 0) return "none";
+  if (v < 0.0005) return "very low";
+  if (v < 0.002) return "low";
+  if (v < 0.01) return "medium";
+  return "high";
+}
+
+function bandOrder(a, b) {
+  const order = ["none", "very low", "low", "medium", "high"];
+  return d3.ascending(order.indexOf(a) < 0 ? 99 : order.indexOf(a), order.indexOf(b) < 0 ? 99 : order.indexOf(b));
+}
+
+function atlasDim(key) {
+  return atlasDimensions[key] || atlasDimensions.country;
+}
+
+function formatAtlasCellLabel(cell) {
+  return `${atlasDim(cell.xKey).format(cell.x)} / ${atlasDim(cell.yKey).format(cell.y)}`;
+}
+
+function shortAxisTick(dim, value) {
+  const label = String(dim.format(value));
+  if (dim === atlasDimensions.country && label.length > 10) return `${label.slice(0, 9)}.`;
+  return label.length > 12 ? `${label.slice(0, 11)}.` : label;
+}
+
+function canCreateAtlasGroup(cell) {
+  return cell.artists && [cell.xKey, cell.yKey].includes("country") && [cell.xKey, cell.yKey].includes("gender");
+}
+
 function prepareModel(rawModel) {
   const tracks = new Map(rawModel.tracks.map((track) => [cleanId(track.track_id), {
     ...track,
@@ -263,6 +523,28 @@ function prepareModel(rawModel) {
 
   const itemCounts = d3.rollup(rawModel.trainingInteractions, (rows) => rows.length, (row) => cleanId(row["item_id:token"]));
   const totalInteractions = rawModel.trainingInteractions.length || 1;
+  const artistCatalog = new Map();
+  tracks.forEach((track) => {
+    const key = track.artist || "unknown artist";
+    if (!artistCatalog.has(key)) {
+      artistCatalog.set(key, {
+        artist: key,
+        country: track.country,
+        gender: track.gender,
+        trackIds: new Set(),
+        catalogTracks: 0,
+        trainingCount: 0,
+        trainingPopularity: 0
+      });
+    }
+    const artist = artistCatalog.get(key);
+    artist.trackIds.add(track.track_id);
+    artist.catalogTracks += 1;
+    artist.trainingCount += num(itemCounts.get(track.track_id));
+  });
+  artistCatalog.forEach((artist) => {
+    artist.trainingPopularity = artist.trainingCount / totalInteractions;
+  });
   const trainByUser = new Map();
 
   rawModel.trainingInteractions.forEach((row) => {
@@ -309,7 +591,16 @@ function prepareModel(rawModel) {
           recPopularity.push((num(itemCounts.get(track.track_id)) / totalInteractions) * exposure);
           const key = track.artist;
           if (!artistExposure.has(key)) {
-            artistExposure.set(key, { ...track, exposure: 0, trainPopularity: num(itemCounts.get(track.track_id)) / totalInteractions });
+            const catalogArtist = artistCatalog.get(key);
+            artistExposure.set(key, {
+              ...track,
+              artist: key,
+              catalogTracks: catalogArtist?.catalogTracks || 1,
+              trainingCount: catalogArtist?.trainingCount || num(itemCounts.get(track.track_id)),
+              trainingPopularity: catalogArtist?.trainingPopularity || num(itemCounts.get(track.track_id)) / totalInteractions,
+              exposure: 0,
+              trainPopularity: catalogArtist?.trainingPopularity || num(itemCounts.get(track.track_id)) / totalInteractions
+            });
           }
           artistExposure.get(key).exposure += exposure;
         }
@@ -335,6 +626,12 @@ function prepareModel(rawModel) {
     ...rawModel,
     runIds,
     tracks,
+    artists: [...artistCatalog.values()].map((artist) => ({
+      ...artist,
+      trackIds: [...artist.trackIds]
+    })),
+    totalCatalogTracks: tracks.size || 1,
+    totalTrainingInteractions: totalInteractions,
     users: [...users.values()].filter((user) => user.runs.size),
     artistExposureByRun
   };
@@ -367,6 +664,9 @@ function currentIterations(model) {
 }
 
 function latestIteration(model) {
+  if (state.selectedIteration != null && model.runIds.includes(state.selectedIteration)) {
+    return state.selectedIteration;
+  }
   const ids = currentIterations(model);
   return ids[ids.length - 1] || model.runIds[model.runIds.length - 1];
 }
@@ -374,6 +674,20 @@ function latestIteration(model) {
 function groupMatches(group, user) {
   if (group.id === "all") return true;
   if (group.userIds?.length) return group.userIds.includes(user.user_id);
+  if (group.gender !== "any") {
+    const gender = String(user.gender || "").toLowerCase();
+    if (group.gender === "f" && !gender.startsWith("f")) return false;
+    if (group.gender === "m" && !gender.startsWith("m")) return false;
+    if (group.gender === "o" && !(gender.startsWith("o") || gender === "other")) return false;
+  }
+  if (group.countries.length && !group.countries.includes(String(user.country).toUpperCase())) return false;
+  if (group.ageMin !== null && num(user.age, -1) < group.ageMin) return false;
+  if (group.ageMax !== null && num(user.age, 999) > group.ageMax) return false;
+  return true;
+}
+
+function userGroupMatches(group, user) {
+  if (group.id === "all-users") return true;
   if (group.gender !== "any") {
     const gender = String(user.gender || "").toLowerCase();
     if (group.gender === "f" && !gender.startsWith("f")) return false;
@@ -396,11 +710,17 @@ function userGroupMemberships(user) {
 
 function providerMatchesGroup(group, provider) {
   if (group.id === "all" || group.userIds?.length) return false;
+  const explicitArtistMatch = group.artistNames?.includes(provider.artist);
+  const hasAttributeFilters = group.gender !== "any" || Boolean(group.countries?.length);
+  if (explicitArtistMatch) return true;
+  if (group.artistNames?.length && !hasAttributeFilters) return false;
   if (group.gender !== "any") {
-    const gender = String(provider.gender || "").toLowerCase();
-    if (group.gender === "f" && !gender.startsWith("f")) return false;
-    if (group.gender === "m" && !gender.startsWith("m")) return false;
-    if (group.gender === "o" && !(gender.startsWith("o") || gender === "other")) return false;
+    const gender = genderCode(provider.gender);
+    const selected = genderCode(group.gender);
+    if (selected === "f" && gender !== "f") return false;
+    if (selected === "m" && gender !== "m") return false;
+    if (selected === "o" && gender !== "o") return false;
+    if (!["f", "m", "o"].includes(selected) && gender !== selected) return false;
   }
   if (group.countries.length && !group.countries.includes(String(provider.country).toUpperCase())) return false;
   return true;
@@ -408,6 +728,180 @@ function providerMatchesGroup(group, provider) {
 
 function providerGroupMemberships(provider) {
   return customGroups().filter((group) => providerMatchesGroup(group, provider));
+}
+
+function artistRowsForGroup(model, group) {
+  if (group.id === "all") return model.artists || [];
+  return (model.artists || []).filter((artist) => providerMatchesGroup(group, artist));
+}
+
+function updateSelectedArtistsStatus() {
+  if (!els.selectedArtistsStatus) return;
+  const count = state.selectedArtistKeys.size;
+  els.selectedArtistsStatus.textContent = `${d3.format(",")(count)} selected artist${count === 1 ? "" : "s"}`;
+}
+
+function setSelectedArtists(artists, append = false) {
+  if (!append) state.selectedArtistKeys.clear();
+  artists.forEach((artist) => {
+    const key = artist?.artist || artist;
+    if (key) state.selectedArtistKeys.add(key);
+  });
+  updateSelectedArtistsStatus();
+}
+
+function toggleSelectedArtist(artist, append = false) {
+  const key = artist?.artist || artist;
+  if (!key) return;
+  if (!append) state.selectedArtistKeys.clear();
+  if (append && state.selectedArtistKeys.has(key)) {
+    state.selectedArtistKeys.delete(key);
+  } else {
+    state.selectedArtistKeys.add(key);
+  }
+  updateSelectedArtistsStatus();
+}
+
+function createArtistGroupFromSelection(artists, appendToFocusedGroup = false) {
+  const names = [...new Set(artists.map((artist) => artist?.artist || artist).filter(Boolean))];
+  if (!names.length) return;
+  let group = appendToFocusedGroup
+    ? state.groups.find((item) => item.id === state.focusGroupId && item.id !== "all")
+    : null;
+  if (!group) {
+    const firstName = names[0];
+    const id = `g-${Date.now()}`;
+    group = {
+      id,
+      name: appendToFocusedGroup
+        ? `Artist group ${state.groups.length}`
+        : (names.length === 1 ? firstName : (els.groupName.value.trim() || `Window artist group ${state.groups.length}`)),
+      color: els.groupColor.value || palette[state.groups.length % palette.length],
+      gender: "any",
+      countries: [],
+      ageMin: null,
+      ageMax: null,
+      artistNames: []
+    };
+    state.groups.push(group);
+  }
+  group.artistNames = [...new Set([...(group.artistNames || []), ...names])];
+  state.focusGroupId = group.id;
+  state.selectedArtistKeys = new Set(group.artistNames);
+  updateSelectedArtistsStatus();
+}
+
+function artistExposureForRun(model, iteration) {
+  return model.artistExposureByRun.get(iteration) || [];
+}
+
+function artistRepresentationMetric(model, group, iteration) {
+  const artists = artistRowsForGroup(model, group);
+  const exposureRows = artistExposureForRun(model, iteration);
+  const exposureByArtist = new Map(exposureRows.map((artist) => [artist.artist, artist]));
+  const totalCatalog = model.totalCatalogTracks || d3.sum(model.artists || [], (artist) => artist.catalogTracks) || 1;
+  const totalTraining = model.totalTrainingInteractions || d3.sum(model.artists || [], (artist) => artist.trainingCount) || 1;
+  const totalExposure = d3.sum(exposureRows, (artist) => artist.exposure) || 1;
+  const catalogTracks = d3.sum(artists, (artist) => artist.catalogTracks);
+  const trainingCount = d3.sum(artists, (artist) => artist.trainingCount);
+  const recExposure = d3.sum(artists, (artist) => exposureByArtist.get(artist.artist)?.exposure || 0);
+  const catalogShare = catalogTracks / totalCatalog;
+  const trainingShare = trainingCount / totalTraining;
+  const recShare = recExposure / totalExposure;
+  return {
+    modelId: model.id,
+    groupId: group.id,
+    group,
+    iteration,
+    artists: artists.length,
+    catalogTracks,
+    trainingCount,
+    recExposure,
+    catalogShare,
+    trainingShare,
+    recShare,
+    gapTraining: recShare - trainingShare,
+    gapCatalog: recShare - catalogShare,
+    absGapTraining: Math.abs(recShare - trainingShare)
+  };
+}
+
+function aggregateArtistCells(cells, key, value) {
+  const rows = cells.filter((cell) => cell[key] === value && cell.artists);
+  const catalogShare = d3.sum(rows, (row) => row.catalogShare);
+  const trainingShare = d3.sum(rows, (row) => row.trainingShare);
+  const recShare = d3.sum(rows, (row) => row.recShare);
+  const catalogTracks = d3.sum(rows, (row) => row.catalogTracks);
+  const trainingCount = d3.sum(rows, (row) => row.trainingCount);
+  const recExposure = d3.sum(rows, (row) => row.recExposure);
+  const baseline = Math.max(trainingShare, 0.00001);
+  return {
+    key,
+    value,
+    artists: d3.sum(rows, (row) => row.artists),
+    catalogTracks,
+    trainingCount,
+    recExposure,
+    catalogShare,
+    trainingShare,
+    recShare,
+    gapTraining: recShare - trainingShare,
+    proportionalGap: (recShare - trainingShare) / baseline
+  };
+}
+
+function allArtistMetrics() {
+  return visibleModels().flatMap((model) => state.groups.flatMap((group) => currentIterations(model).map((iteration) => artistRepresentationMetric(model, group, iteration))));
+}
+
+function artistDistributionCells(model, iteration, xKey = "country", yKey = "gender") {
+  const exposureByArtist = new Map(artistExposureForRun(model, iteration).map((artist) => [artist.artist, artist]));
+  const xDim = atlasDim(xKey);
+  const yDim = atlasDim(yKey);
+  const byCell = d3.rollup(model.artists || [], (artists) => {
+    const catalogTracks = d3.sum(artists, (artist) => artist.catalogTracks);
+    const trainingCount = d3.sum(artists, (artist) => artist.trainingCount);
+    const recExposure = d3.sum(artists, (artist) => exposureByArtist.get(artist.artist)?.exposure || 0);
+    return {
+      artists: artists.length,
+      artistRows: artists,
+      catalogTracks,
+      trainingCount,
+      recExposure
+    };
+  }, (artist) => xDim.value(artist, exposureByArtist.get(artist.artist)), (artist) => yDim.value(artist, exposureByArtist.get(artist.artist)));
+  const totalCatalog = model.totalCatalogTracks || 1;
+  const totalTraining = model.totalTrainingInteractions || 1;
+  const totalExposure = d3.sum(artistExposureForRun(model, iteration), (artist) => artist.exposure) || 1;
+  return [...byCell].flatMap(([x, yMap]) => [...yMap].map(([y, value]) => {
+    const artistGaps = value.artistRows.map((artist) => {
+      const artistTrainingShare = num(artist.trainingCount) / totalTraining;
+      const artistRecShare = num(exposureByArtist.get(artist.artist)?.exposure) / totalExposure;
+      return artistRecShare - artistTrainingShare;
+    });
+    const gapExtent = d3.extent(artistGaps);
+    const first = value.artistRows[0] || {};
+    return {
+      x,
+      y,
+      xKey,
+      yKey,
+      country: xKey === "country" ? x : (yKey === "country" ? y : String(first.country || "unknown").toUpperCase()),
+      gender: xKey === "gender" ? x : (yKey === "gender" ? y : genderCode(first.gender)),
+      artists: value.artists,
+      catalogTracks: value.catalogTracks,
+      trainingCount: value.trainingCount,
+      recExposure: value.recExposure,
+      catalogShare: value.catalogTracks / totalCatalog,
+      trainingShare: value.trainingCount / totalTraining,
+      recShare: value.recExposure / totalExposure,
+      gapTraining: value.recExposure / totalExposure - value.trainingCount / totalTraining,
+      gapStd: d3.deviation(artistGaps) || 0,
+      gapMin: gapExtent[0] || 0,
+      gapMax: gapExtent[1] || 0,
+      exposedArtists: value.artistRows.filter((artist) => num(exposureByArtist.get(artist.artist)?.exposure) > 0).length
+    };
+  }));
 }
 
 function labelColorForProvider(provider) {
@@ -448,6 +942,43 @@ function clearHover() {
   state.hoverGroupId = null;
   state.hoverProviderLabel = null;
   applyLinkedHover();
+}
+
+function clearFocusedArtistGroup() {
+  if (state.focusGroupId === "all" && !state.selectedArtistKeys.size) return;
+  state.focusGroupId = "all";
+  state.selectedArtistKeys.clear();
+  state.selectedUser = null;
+  renderAll();
+}
+
+function isInteractiveClickTarget(target) {
+  return Boolean(target.closest([
+    "button",
+    "input",
+    "select",
+    "textarea",
+    "label",
+    "a",
+    ".group-chip",
+    ".model-run-chip",
+    ".panel-expand",
+    ".panel-download",
+    ".panel-modal",
+    ".provider-point",
+    ".provider-label",
+    ".iteration-band",
+    ".artist-atlas-cell",
+    ".artist-cell",
+    ".user-relation-bar",
+    ".user-outcome-dot",
+    ".user-evolution-line",
+    ".user-evolution-point",
+    ".user-band",
+    ".artist-window-brush .selection",
+    ".artist-window-brush .handle",
+    ".artist-window-brush .overlay"
+  ].join(",")));
 }
 
 function membershipColors(memberships) {
@@ -502,6 +1033,10 @@ function rowsForGroup(model, group) {
   return model.users.filter((user) => groupMatches(group, user));
 }
 
+function rowsForUserGroup(model, group) {
+  return model.users.filter((user) => userGroupMatches(group, user));
+}
+
 function groupRunMetric(model, group, iteration) {
   const rows = rowsForGroup(model, group).map((user) => user.runs.get(iteration)).filter(Boolean);
   return {
@@ -525,6 +1060,63 @@ function focusGroup() {
   return state.groups.find((group) => group.id === state.focusGroupId) || state.groups[0];
 }
 
+function focusUserGroup() {
+  return state.userGroups.find((group) => group.id === state.focusUserGroupId) || state.userGroups[0];
+}
+
+function modelTabMeta(model) {
+  const group = focusGroup();
+  if (!model || !group) return "";
+  const iteration = model.runIds.includes(state.selectedIteration) ? state.selectedIteration : latestIteration(model);
+  const metric = artistRepresentationMetric(model, group, iteration);
+  const groupName = group.label || group.name || "Artists";
+  const shortGroup = groupName.length > 18 ? `${groupName.slice(0, 16)}...` : groupName;
+  return `${shortGroup} | iteration ${iteration} | ${d3.format(",")(metric.artists)} artists | ${d3.format("+.1%")(metric.gapTraining)} bias`;
+}
+
+function selectedArtistNameSet(model) {
+  return new Set(artistRowsForGroup(model, focusGroup()).map((artist) => artist.artist));
+}
+
+function userArtistRelationMetric(model, userGroup, iteration, artistNames = selectedArtistNameSet(model)) {
+  const users = rowsForUserGroup(model, userGroup);
+  let totalExposure = 0;
+  let selectedExposure = 0;
+  let affectedUsers = 0;
+  const rows = [];
+  users.forEach((user) => {
+    const run = user.runs.get(iteration);
+    if (!run) return;
+    let userTotal = 0;
+    let userSelected = 0;
+    (run.topItems || []).forEach((item) => {
+      const exposure = num(item.exposure);
+      userTotal += exposure;
+      if (artistNames.has(item.track?.artist)) userSelected += exposure;
+    });
+    if (userSelected > 0) affectedUsers += 1;
+    totalExposure += userTotal;
+    selectedExposure += userSelected;
+    rows.push({ user, run, userTotal, userSelected });
+  });
+  const exposureShare = totalExposure ? selectedExposure / totalExposure : 0;
+  return {
+    modelId: model.id,
+    groupId: userGroup.id,
+    group: userGroup,
+    iteration,
+    users: users.length,
+    affectedUsers,
+    totalExposure,
+    selectedExposure,
+    exposureShare,
+    affectedShare: users.length ? affectedUsers / users.length : 0,
+    ndcg: d3.mean(rows, (row) => row.run.ndcg) || 0,
+    drift: d3.mean(rows, (row) => row.run.drift) || 0,
+    diversity: d3.mean(rows, (row) => row.run.diversity) || 0
+  };
+}
+
 function updateModelControls() {
   els.modelView.innerHTML = "";
   state.models.forEach((model, index) => {
@@ -534,6 +1126,30 @@ function updateModelControls() {
     els.modelView.appendChild(option);
   });
   els.modelView.value = state.activeModelId;
+  if (els.modelTabs) {
+    els.modelTabs.innerHTML = state.models.map((model, index) => `
+      <button type="button" class="model-tab ${model.id === state.activeModelId ? "is-active" : ""}" data-model-tab="${model.id}" title="${model.runName || model.label || model.id}">
+        <span class="model-tab-name">${index === 0 ? "Initial" : (model.runName || model.label || `Model ${index + 1}`)}</span>
+        <span class="model-tab-meta">${modelTabMeta(model)}</span>
+      </button>
+    `).join("") + `
+      <button type="button" class="model-tab-add" data-add-model-tab aria-label="Create another model run">+</button>
+    `;
+    els.modelTabs.querySelectorAll("[data-model-tab]").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.activeModelId = button.dataset.modelTab;
+        if (!activeModel().runIds.includes(state.selectedIteration)) state.selectedIteration = null;
+        state.selectedArtistKeys.clear();
+        state.selectedUser = null;
+        state.runControlOpen = false;
+        renderAll();
+      });
+    });
+    els.modelTabs.querySelector("[data-add-model-tab]")?.addEventListener("click", () => {
+      state.runControlOpen = true;
+      renderAll();
+    });
+  }
   els.modelRunList.innerHTML = state.models.map((model, index) => `
     <button type="button" class="model-run-chip ${model.id === state.activeModelId ? "is-selected" : ""}" data-model-run="${model.id}">
       <span class="swatch" style="background:${index === 0 ? colors.avg : palette[index % palette.length]}"></span>
@@ -543,6 +1159,8 @@ function updateModelControls() {
   els.modelRunList.querySelectorAll("[data-model-run]").forEach((button) => {
     button.addEventListener("click", () => {
       state.activeModelId = button.dataset.modelRun;
+      if (!activeModel().runIds.includes(state.selectedIteration)) state.selectedIteration = null;
+      state.selectedArtistKeys.clear();
       state.selectedUser = null;
       renderAll();
     });
@@ -550,6 +1168,11 @@ function updateModelControls() {
   els.compare.disabled = state.models.length < 2;
   els.compare.textContent = state.compare ? "Single model view" : "Compare models";
   els.compare.classList.toggle("is-active", state.compare);
+  els.compare.style.display = state.models.length < 2 ? "none" : "";
+  if (els.runControlDrawer) {
+    els.runControlDrawer.classList.toggle("is-open", state.runControlOpen);
+    els.runControlDrawer.setAttribute("aria-hidden", state.runControlOpen ? "false" : "true");
+  }
 }
 
 function renderGroupControls() {
@@ -558,7 +1181,7 @@ function renderGroupControls() {
     <div class="group-chip selectable ${group.id === state.focusGroupId ? "is-selected" : ""}" data-focus-group="${group.id}" data-group-id="${group.id}" data-linked="true" data-base-opacity="1">
       <span class="swatch" style="background:${colorForGroup(group)}"></span>
       <span><strong>${group.name}</strong>${groupLabel(group)}</span>
-      <span class="member-count">${rowsForGroup(model, group).length}</span>
+      <span class="member-count">${artistRowsForGroup(model, group).length}</span>
       ${group.id === "all" ? "<span></span>" : `<button class="tiny-button" data-remove-group="${group.id}">x</button>`}
     </div>
   `).join("");
@@ -582,47 +1205,261 @@ function renderGroupControls() {
 }
 
 function groupLabel(group) {
-  if (group.id === "all") return "average reference";
-  if (group.userIds?.length) return `${group.userIds.length} brushed users`;
+  if (group.id === "all") return "all artists reference";
+  if (group.artistNames?.length) return `${d3.format(",")(group.artistNames.length)} selected artists`;
   const bits = [];
-  if (group.gender !== "any") bits.push(group.gender === "f" ? "female" : (group.gender === "m" ? "male" : "other gender"));
+  if (group.gender !== "any") bits.push(genderLabel(group.gender));
   if (group.countries.length) bits.push(group.countries.join(", "));
-  if (group.ageMin !== null || group.ageMax !== null) bits.push(`${group.ageMin ?? 0}-${group.ageMax ?? "max"}`);
-  return bits.join(" / ") || "all filters open";
+  return bits.join(" / ") || "all artist filters open";
+}
+
+function userGroupLabel(group) {
+  if (group.id === "all-users") return "all users reference";
+  const bits = [];
+  if (group.gender !== "any") bits.push(genderLabel(group.gender));
+  if (group.countries.length) bits.push(group.countries.join(", "));
+  if (group.ageMin !== null || group.ageMax !== null) bits.push(`${group.ageMin ?? 0}-${group.ageMax ?? "any"} years`);
+  return bits.join(" / ") || "all user filters open";
+}
+
+function colorForUserGroup(group) {
+  return group.id === "all-users" ? colors.avg : colors.ink;
+}
+
+function strokeForUserGroup(group) {
+  return group.id === "all-users" ? colors.avgInk : colors.ink;
+}
+
+const userPatternKinds = ["diagonal", "vertical", "horizontal", "dots", "cross", "grid", "steep"];
+
+function userPatternKind(group) {
+  if (group.pattern) return group.pattern;
+  if (group.id === "all-users") return "solid";
+  const customIndex = Math.max(0, state.userGroups.filter((item) => item.id !== "all-users").findIndex((item) => item.id === group.id));
+  return userPatternKinds[customIndex % userPatternKinds.length];
+}
+
+function userPatternId(group) {
+  return `user-pattern-${String(group.id).replace(/[^a-z0-9_-]/gi, "-")}`;
+}
+
+function userLineDash(group) {
+  const kind = userPatternKind(group);
+  if (kind === "vertical") return "2 4";
+  if (kind === "horizontal") return "7 3";
+  if (kind === "dots") return "1 5";
+  if (kind === "cross") return "8 3 2 3";
+  if (kind === "grid") return "4 2 1 2";
+  if (kind === "steep") return "10 3";
+  return null;
+}
+
+function addUserPatternDefs(svg, userGroups, stroke = colors.ink) {
+  const defs = svg.append("defs");
+  userGroups.forEach((group) => {
+    const pattern = defs.append("pattern")
+      .attr("id", userPatternId(group))
+      .attr("patternUnits", "userSpaceOnUse")
+      .attr("width", 8)
+      .attr("height", 8);
+    const kind = userPatternKind(group);
+    if (kind === "solid") {
+      pattern.append("rect").attr("width", 8).attr("height", 8).attr("fill", "rgba(255,255,255,0.22)");
+      return;
+    }
+    if (kind === "diagonal") {
+      pattern.append("path").attr("d", "M-2,8 L8,-2 M2,10 L10,2").attr("stroke", stroke).attr("stroke-width", 1.2).attr("opacity", 0.62);
+    } else if (kind === "vertical") {
+      pattern.append("path").attr("d", "M2,0 V8 M6,0 V8").attr("stroke", stroke).attr("stroke-width", 1).attr("opacity", 0.58);
+    } else if (kind === "horizontal") {
+      pattern.append("path").attr("d", "M0,2 H8 M0,6 H8").attr("stroke", stroke).attr("stroke-width", 1).attr("opacity", 0.58);
+    } else if (kind === "dots") {
+      pattern.append("circle").attr("cx", 2).attr("cy", 2).attr("r", 1).attr("fill", stroke).attr("opacity", 0.64);
+      pattern.append("circle").attr("cx", 6).attr("cy", 6).attr("r", 1).attr("fill", stroke).attr("opacity", 0.64);
+    } else if (kind === "cross") {
+      pattern.append("path").attr("d", "M-2,8 L8,-2 M2,10 L10,2 M-2,0 L8,10 M2,-2 L10,6").attr("stroke", stroke).attr("stroke-width", 0.9).attr("opacity", 0.52);
+    } else if (kind === "grid") {
+      pattern.append("path").attr("d", "M0,2 H8 M0,6 H8 M2,0 V8 M6,0 V8").attr("stroke", stroke).attr("stroke-width", 0.8).attr("opacity", 0.48);
+    } else {
+      pattern.append("path").attr("d", "M0,8 L4,0 M4,8 L8,0").attr("stroke", stroke).attr("stroke-width", 1.1).attr("opacity", 0.58);
+    }
+  });
+  return defs;
+}
+
+function renderUserGroupControls() {
+  if (!els.userGroupList) return;
+  const model = activeModel();
+  els.userGroupList.innerHTML = state.userGroups.map((group) => `
+    <div class="group-chip selectable ${group.id === state.focusUserGroupId ? "is-selected" : ""}" data-focus-user-group="${group.id}">
+      <span class="swatch user-pattern-swatch pattern-${userPatternKind(group)}"></span>
+      <span><strong>${group.name}</strong>${userGroupLabel(group)}</span>
+      <span class="member-count">${rowsForUserGroup(model, group).length}</span>
+      ${group.id === "all-users" ? "<span></span>" : `<button class="tiny-button" data-remove-user-group="${group.id}">x</button>`}
+    </div>
+  `).join("");
+  els.userGroupList.querySelectorAll("[data-focus-user-group]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      state.focusUserGroupId = state.focusUserGroupId === chip.dataset.focusUserGroup ? "all-users" : chip.dataset.focusUserGroup;
+      renderAll();
+    });
+  });
+  els.userGroupList.querySelectorAll("[data-remove-user-group]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      state.userGroups = state.userGroups.filter((group) => group.id !== button.dataset.removeUserGroup);
+      if (!state.userGroups.some((group) => group.id === state.focusUserGroupId)) state.focusUserGroupId = "all-users";
+      renderAll();
+    });
+  });
 }
 
 function updateMetrics() {
   const model = activeModel();
   const group = focusGroup();
   const iteration = latestIteration(model);
-  const metric = groupRunMetric(model, group, iteration);
-  document.querySelector("#metricUsers").textContent = d3.format(",")(metric.users);
+  const metric = artistRepresentationMetric(model, group, iteration);
+  document.querySelector("#metricUsers").textContent = d3.format(",")(metric.artists);
   document.querySelector("#metricRuns").textContent = d3.format(",")(model.runIds.length);
-  document.querySelector("#metricNdcg").textContent = fmt(metric.ndcg);
-  document.querySelector("#metricBias").textContent = fmt(metric.drift);
+  document.querySelector("#metricNdcg").textContent = pct(metric.recShare);
+  document.querySelector("#metricBias").textContent = d3.format("+.1%")(metric.gapTraining);
+}
+
+function panelExportName(panel) {
+  const title = panel.querySelector(".title-with-icon")?.textContent?.trim();
+  const className = [...panel.classList].find((name) => !["panel", "compact", "panel-group", "panel-user", "panel-provider"].includes(name));
+  return (title || className || "vista-panel")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "") || "vista-panel";
+}
+
+async function downloadPanelPng(panel) {
+  const svg = panel.querySelector("svg");
+  if (!svg) throw new Error("No SVG chart was found in this panel.");
+  const bounds = svg.getBoundingClientRect();
+  const rawWidth = num(svg.getAttribute("width"), bounds.width || svg.clientWidth || 900);
+  const rawHeight = num(svg.getAttribute("height"), bounds.height || svg.clientHeight || 520);
+  const width = Math.max(1, rawWidth);
+  const height = Math.max(1, rawHeight);
+  const scale = 3;
+  const clone = svg.cloneNode(true);
+  clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  clone.setAttribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
+  clone.setAttribute("width", width);
+  clone.setAttribute("height", height);
+  clone.setAttribute("viewBox", svg.getAttribute("viewBox") || `0 0 ${width} ${height}`);
+  const background = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  background.setAttribute("x", "0");
+  background.setAttribute("y", "0");
+  background.setAttribute("width", String(width));
+  background.setAttribute("height", String(height));
+  background.setAttribute("fill", "#ffffff");
+  clone.insertBefore(background, clone.firstChild);
+  const style = document.createElementNS("http://www.w3.org/2000/svg", "style");
+  style.textContent = `
+    .axis text{fill:#667075;font-size:10px;font-family:Aptos,Segoe UI,Arial,sans-serif}
+    .axis path,.axis line,.grid line{stroke:#c9d0c8}
+    .axis-label{fill:#667075;font-size:11px;font-weight:650;font-family:Aptos,Segoe UI,Arial,sans-serif}
+    .metric-label{fill:#667075;font-size:11px;font-weight:760;font-family:Aptos,Segoe UI,Arial,sans-serif}
+    text{font-family:Aptos,Segoe UI,Arial,sans-serif}
+  `;
+  clone.insertBefore(style, clone.firstChild);
+  const serialized = `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(clone)}`;
+  const svgBlob = new Blob([serialized], { type: "image/svg+xml;charset=utf-8" });
+  const svgUrl = URL.createObjectURL(svgBlob);
+  const image = new Image();
+  try {
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error("The chart SVG could not be converted into an image."));
+      image.src = svgUrl;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas rendering is unavailable in this browser.");
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const pngBlob = await new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error("The browser could not encode the PNG."));
+      }, "image/png", 1);
+    });
+    const pngUrl = URL.createObjectURL(pngBlob);
+    const link = document.createElement("a");
+    link.href = pngUrl;
+    link.download = `${panelExportName(panel)}.png`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(pngUrl), 1000);
+  } finally {
+    URL.revokeObjectURL(svgUrl);
+  }
+}
+
+function downloadTextFile(text, filename, type) {
+  const blob = new Blob([text], { type });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function installPanelExpanders() {
   const modal = document.querySelector("#panelModal");
   const body = document.querySelector("#panelModalBody");
   if (!modal || !body) return;
-  document.querySelectorAll(".app-shell .panel").forEach((panel) => {
+  document.querySelectorAll(".main-grid > .panel:not(.group-bars):not(.set-overlap):not(.user-sketch):not(.user-detail):not(.provider-ranks), .user-grid > .panel").forEach((panel) => {
     const title = panel.querySelector(".panel-title");
-    if (!title || title.querySelector(".panel-expand")) return;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "panel-expand";
-    button.setAttribute("aria-label", "Enlarge panel");
-    button.addEventListener("click", (event) => {
-      event.stopPropagation();
-      body.innerHTML = "";
-      const clone = panel.cloneNode(true);
-      clone.querySelectorAll(".panel-expand").forEach((node) => node.remove());
-      body.appendChild(clone);
-      modal.classList.add("is-open");
-      modal.setAttribute("aria-hidden", "false");
-    });
-    title.appendChild(button);
+    if (!title) return;
+    if (panel.querySelector(".chart") && !title.querySelector(".panel-download")) {
+      const download = document.createElement("button");
+      download.type = "button";
+      download.className = "panel-download";
+      download.textContent = "PNG";
+      download.setAttribute("aria-label", "Download high-resolution PNG");
+      download.addEventListener("click", (event) => {
+        event.stopPropagation();
+        downloadPanelPng(panel).catch((error) => {
+          const svg = panel.querySelector("svg");
+          if (svg) {
+            const clone = svg.cloneNode(true);
+            clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+            const serialized = `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(clone)}`;
+            downloadTextFile(serialized, `${panelExportName(panel)}.svg`, "image/svg+xml;charset=utf-8");
+            alert(`PNG export failed: ${error.message}\nExported SVG instead.`);
+          } else {
+            alert(`PNG export failed: ${error.message}`);
+          }
+        });
+      });
+      title.appendChild(download);
+    }
+    if (!title.querySelector(".panel-expand")) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "panel-expand";
+      button.setAttribute("aria-label", "Enlarge panel");
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        body.innerHTML = "";
+        const clone = panel.cloneNode(true);
+        clone.querySelectorAll(".panel-expand,.panel-download").forEach((node) => node.remove());
+        body.appendChild(clone);
+        modal.classList.add("is-open");
+        modal.setAttribute("aria-hidden", "false");
+      });
+      title.appendChild(button);
+    }
   });
   modal.querySelectorAll("[data-close-modal]").forEach((control) => {
     if (control.dataset.boundClose) return;
@@ -878,7 +1715,7 @@ function renderArtistScatter() {
   const artists = model.artistExposureByRun.get(iteration) || [];
   const maxExposure = d3.max(artists, (d) => d.exposure) || 1;
   const rows = artists.filter((d) => d.exposure > 0).sort((a, b) => d3.descending(a.exposure, b.exposure)).slice(0, 420);
-  const frame = chartFrame("#artistScatter", { top: 18, right: 20, bottom: 50, left: 60 });
+  const frame = chartFrame("#artistScatter", { top: 10, right: 86, bottom: 46, left: 58 });
   const positiveTrain = rows.map((d) => Math.max(0.0001, d.trainPopularity)).filter((d) => d > 0);
   const positiveExposure = rows.map((d) => Math.max(0.0001, d.exposure)).filter((d) => d > 0);
   const xDomain = d3.extent(positiveTrain);
@@ -887,20 +1724,43 @@ function renderArtistScatter() {
   if (yDomain[0] === yDomain[1]) yDomain[0] /= 10;
   const x = d3.scaleLog().domain(xDomain).range([0, frame.innerWidth]);
   const y = d3.scaleLog().domain(yDomain).range([frame.innerHeight, 0]);
-  const tickFormat = (value) => d3.format(value < 0.01 ? ".4~f" : ".3~f")(value);
-  const compactLogTicks = (domain) => {
-    const [min, max] = domain;
-    const middle = Math.sqrt(min * max);
-    return [...new Set([min, middle, max].map((value) => Number(value.toPrecision(4))))];
+  const tickFormat = (value) => {
+    if (value < 0.001) return d3.format(".4f")(value);
+    if (value < 0.01) return d3.format(".3f")(value);
+    if (value < 1) return d3.format(".2f")(value);
+    return d3.format(".1f")(value);
   };
-  const xTicks = compactLogTicks(xDomain);
-  const yTicks = compactLogTicks(yDomain);
+  const sensibleLogTicks = (domain) => {
+    const [min, max] = domain;
+    const powers = d3.range(Math.floor(Math.log10(min)), Math.ceil(Math.log10(max)) + 1)
+      .map((power) => Math.pow(10, power))
+      .filter((value) => value >= min * 0.98 && value <= max * 1.02);
+    if (powers.length >= 2) return powers;
+    const middle = Math.pow(10, (Math.log10(min) + Math.log10(max)) / 2);
+    return [...new Set([min, middle, max].map((value) => Number(value.toPrecision(2))))];
+  };
+  const xTicks = sensibleLogTicks(xDomain);
+  const yTicks = sensibleLogTicks(yDomain);
 
   frame.g.append("g").attr("class", "grid").call(d3.axisLeft(y).tickValues(yTicks).tickSize(-frame.innerWidth).tickFormat(""));
   frame.g.append("g").attr("class", "grid").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).tickValues(xTicks).tickSize(-frame.innerHeight).tickFormat(""));
   frame.g.append("g").attr("class", "axis").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).tickValues(xTicks).tickFormat(tickFormat));
   frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).tickValues(yTicks).tickFormat(tickFormat));
   addAxisLabels(frame, "training popularity (log scale)", "recommendation exposure (log scale)");
+  const artistBrush = d3.brush()
+    .extent([[0, 0], [frame.innerWidth, frame.innerHeight]])
+    .on("end", (event) => {
+      if (!event.selection) return;
+      const [[x0, y0], [x1, y1]] = event.selection;
+      const brushed = rows.filter((d) => {
+        const px = x(Math.max(0.0001, d.trainPopularity));
+        const py = y(Math.max(0.0001, d.exposure));
+        return px >= x0 && px <= x1 && py >= y0 && py <= y1;
+      });
+      createArtistGroupFromSelection(brushed, Boolean(event.sourceEvent?.shiftKey));
+      renderAll();
+    });
+  frame.g.append("g").attr("class", "artist-window-brush").call(artistBrush);
   const providerPoints = frame.g.selectAll("g.provider-point").data(rows).join("g")
     .attr("class", "provider-point")
     .attr("data-linked", "true")
@@ -913,9 +1773,14 @@ function renderArtistScatter() {
     .on("mouseleave", () => {
       hideTip();
       clearHover();
+    })
+    .on("click", (event, d) => {
+      event.stopPropagation();
+      createArtistGroupFromSelection([d], event.shiftKey);
+      renderAll();
     });
   providerPoints.each(function(d) {
-    const radius = 3 + 6 * (d.exposure / maxExposure);
+    const radius = exposureRadiusScale(maxExposure, [3, 9])(d.exposure);
     const node = d3.select(this);
     drawMembershipGlyph(node, providerGroupMemberships(d), radius, 0.72);
     node.append("circle")
@@ -923,16 +1788,26 @@ function renderArtistScatter() {
       .attr("fill", "none")
       .attr("stroke", "#fff")
       .attr("stroke-width", 0.8);
+    if (state.selectedArtistKeys.has(d.artist)) {
+      node.append("circle")
+        .attr("class", "artist-selection-ring")
+        .attr("r", radius + 3.2)
+        .attr("fill", "none")
+        .attr("stroke", colors.ink)
+        .attr("stroke-width", 1.6);
+    }
   });
   const labelRows = rows.slice(0, 10);
+  const labelX = (d) => Math.min(frame.innerWidth - 74, x(Math.max(0.0001, d.trainPopularity)) + 7);
+  const labelY = (d) => Math.max(9, Math.min(frame.innerHeight - 6, y(Math.max(0.0001, d.exposure)) - 5));
   frame.g.selectAll("text.provider-label").data(labelRows).join("text")
     .attr("class", "provider-label")
     .attr("data-linked", "true")
     .attr("data-provider-label", (d) => d.artist)
     .attr("data-group-ids", (d) => providerGroupMemberships(d).map((group) => group.id).join(","))
     .attr("data-base-opacity", 1)
-    .attr("x", (d) => x(Math.max(0.0001, d.trainPopularity)) + 6)
-    .attr("y", (d) => y(Math.max(0.0001, d.exposure)) - 5)
+    .attr("x", labelX)
+    .attr("y", labelY)
     .attr("fill", labelColorForProvider)
     .attr("font-size", 9)
     .attr("font-weight", 720)
@@ -944,6 +1819,11 @@ function renderArtistScatter() {
     .on("mouseleave", () => {
       hideTip();
       clearHover();
+    })
+    .on("click", (event, d) => {
+      event.stopPropagation();
+      createArtistGroupFromSelection([d], event.shiftKey);
+      renderAll();
     });
   applyLinkedHover();
 }
@@ -1343,11 +2223,14 @@ function renderGroupBars() {
 }
 
 function renderUserPanel() {
+  const panel = document.querySelector("#userPanel");
+  const label = document.querySelector("#selectedUserLabel");
+  if (!panel || !label) return;
   const model = activeModel();
   const iteration = latestIteration(model);
   const user = state.selectedUser || rowsForGroup(model, focusGroup())[0];
   if (!user) {
-    document.querySelector("#userPanel").innerHTML = `<div class="empty-state">No users match the focused group.</div>`;
+    panel.innerHTML = `<div class="empty-state">No users match the focused group.</div>`;
     return;
   }
   state.selectedUser = user;
@@ -1356,8 +2239,8 @@ function renderUserPanel() {
   const userMemberships = userGroupMemberships(user);
   const userColors = membershipColors(userMemberships);
   const userBg = stripedBackground(userColors, colors.avg);
-  document.querySelector("#selectedUserLabel").textContent = `user ${user.user_id}`;
-  document.querySelector("#userPanel").innerHTML = `
+  label.textContent = `user ${user.user_id}`;
+  panel.innerHTML = `
     <div class="user-card" style="--user-bg:${userBg}">
       <div><strong>${fmt(run?.ndcg)}</strong>NDCG@10</div>
       <div><strong>${fmt(run?.drift)}</strong>drift</div>
@@ -1376,19 +2259,923 @@ function renderUserPanel() {
   `;
 }
 
+function renderArtistTrajectory() {
+  const frame = chartFrame("#trajectoryChart", { top: 10, right: 34, bottom: 46, left: 58 });
+  const data = allArtistMetrics().filter((row) => row.artists);
+  const iterations = [...new Set(data.map((row) => row.iteration))].sort(d3.ascending);
+  const x = d3.scalePoint().domain(iterations).range([0, frame.innerWidth]).padding(0.45);
+  const activeIteration = latestIteration(activeModel());
+  const maxGap = d3.max(data, (row) => Math.max(Math.abs(row.gapTraining), Math.abs(row.gapCatalog))) || 0.1;
+  const y = d3.scaleLinear().domain([-maxGap, maxGap]).nice().range([frame.innerHeight, 0]);
+  frame.g.append("g").attr("class", "grid").call(d3.axisLeft(y).ticks(5).tickSize(-frame.innerWidth).tickFormat(""));
+  frame.g.append("g")
+    .attr("class", "axis iteration-axis")
+    .attr("transform", `translate(0,${frame.innerHeight})`)
+    .call(d3.axisBottom(x).tickFormat((d) => `iteration ${d}`));
+  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(5).tickFormat(d3.format("+.0%")));
+  frame.g.append("line")
+    .attr("x1", 0).attr("x2", frame.innerWidth)
+    .attr("y1", y(0)).attr("y2", y(0))
+    .attr("stroke", colors.ink)
+    .attr("stroke-opacity", 0.45);
+  addAxisLabels(frame, "iterations", "exposure bias");
+
+  const step = iterations.length > 1 ? Math.abs(x(iterations[1]) - x(iterations[0])) : frame.innerWidth * 0.55;
+  frame.g.selectAll("rect.iteration-band").data(iterations).join("rect")
+    .attr("class", "iteration-band")
+    .attr("x", (d) => x(d) - step / 2)
+    .attr("y", 0)
+    .attr("width", step)
+    .attr("height", frame.innerHeight)
+    .attr("fill", (d) => d === activeIteration ? colors.pale : "transparent")
+    .attr("stroke", (d) => d === activeIteration ? colors.ink : "none")
+    .attr("stroke-opacity", 0.2)
+    .attr("pointer-events", "all")
+    .style("cursor", "pointer")
+    .on("click", (event, iteration) => {
+      state.selectedIteration = iteration;
+      renderAll();
+    });
+
+  const grouped = d3.group(data, (d) => `${d.modelId}-${d.groupId}`);
+  const line = d3.line()
+    .x((d) => x(d.iteration))
+    .y((d) => y(d.gapTraining))
+    .curve(d3.curveCatmullRom.alpha(0.55));
+  [...grouped].forEach(([, rows]) => {
+    const group = rows[0].group;
+    const isFocused = state.focusGroupId === "all" || group.id === state.focusGroupId;
+    frame.g.append("path")
+      .datum(rows)
+      .attr("data-linked", "true")
+      .attr("data-group-id", group.id)
+      .attr("data-base-opacity", group.id === "all" ? 0.9 : (isFocused ? 0.9 : 0.28))
+      .attr("fill", "none")
+      .attr("stroke", strokeForGroup(group))
+      .attr("stroke-width", group.id === "all" ? 2.6 : (isFocused ? 3 : 1.8))
+      .attr("stroke-dasharray", state.compare && rows[0].modelId !== state.activeModelId ? "5 5" : null)
+      .attr("pointer-events", "none")
+      .attr("d", line);
+  });
+  frame.g.selectAll("circle.iteration-point").data(data.filter((row) => row.iteration === activeIteration)).join("circle")
+    .attr("class", "iteration-point")
+    .attr("data-linked", "true")
+    .attr("data-group-id", (d) => d.group.id)
+    .attr("data-base-opacity", 0.95)
+    .attr("cx", (d) => x(d.iteration))
+    .attr("cy", (d) => y(d.gapTraining))
+    .attr("r", (d) => d.group.id === state.focusGroupId || state.focusGroupId === "all" ? 4 : 2.6)
+    .attr("fill", (d) => strokeForGroup(d.group))
+    .attr("stroke", colors.paper)
+    .attr("stroke-width", 1.5);
+  applyLinkedHover();
+}
+
+function renderArtistRepresentativenessAtlas() {
+  const model = activeModel();
+  const iteration = latestIteration(model);
+  const node = document.querySelector("#groupLens");
+  const xDim = atlasDim(state.atlasX);
+  const yDim = atlasDim(state.atlasY);
+  let rawCells = artistDistributionCells(model, iteration, state.atlasX, state.atlasY)
+    .filter((cell) => cell.catalogTracks || cell.trainingCount || cell.recExposure)
+    .map((cell) => ({
+      ...cell,
+      id: `${cell.x}-${cell.y}`,
+      proportionalGap: (cell.recShare - cell.trainingShare) / Math.max(cell.trainingShare, 0.00001),
+      salience: state.atlasRelativeEncoding
+        ? Math.abs((cell.recShare - cell.trainingShare) / Math.max(cell.trainingShare, 0.00001))
+        : Math.max(Math.abs(cell.gapTraining), cell.recShare, cell.trainingShare, cell.catalogShare)
+    }));
+  const genderDimensionVisible = state.atlasX === "gender" || state.atlasY === "gender";
+  const visibleGenderSet = state.showExtendedArtistGenders ? null : new Set(["f", "m"]);
+  if (genderDimensionVisible && visibleGenderSet) {
+    rawCells = rawCells.filter((cell) => (cell.xKey !== "gender" || visibleGenderSet.has(cell.x)) && (cell.yKey !== "gender" || visibleGenderSet.has(cell.y)));
+  }
+  if (!rawCells.length) {
+    node.innerHTML = `<div class="empty-state">No artist distribution available for the selected dimensions.</div>`;
+    return;
+  }
+  const xRows = [...d3.rollup(rawCells, (rows) => ({
+    x: rows[0].x,
+    country: rows[0].x,
+    salience: state.atlasRelativeEncoding
+      ? Math.abs((d3.sum(rows, (row) => row.recShare) - d3.sum(rows, (row) => row.trainingShare)) / Math.max(d3.sum(rows, (row) => row.trainingShare), 0.00001))
+      : d3.max(rows, (row) => row.salience) || 0,
+    gapTraining: d3.sum(rows, (row) => row.recShare) - d3.sum(rows, (row) => row.trainingShare),
+    proportionalGap: (d3.sum(rows, (row) => row.recShare) - d3.sum(rows, (row) => row.trainingShare)) / Math.max(d3.sum(rows, (row) => row.trainingShare), 0.00001),
+    recShare: d3.sum(rows, (row) => row.recShare),
+    artists: d3.sum(rows, (row) => row.artists)
+  }), (row) => row.x).values()].filter((row) => row.artists > 0);
+  if (!xRows.length) {
+    node.innerHTML = `<div class="empty-state">No artist columns with catalog artists are available.</div>`;
+    return;
+  }
+  xRows.forEach((row) => {
+    row.groupLabel = state.atlasX === "country" ? countryGroupLabel(row.x, row) : "";
+  });
+  xRows.sort((a, b) => {
+    if (state.atlasX === "country" && state.atlasGrouping !== "none") {
+      const groupOrder = d3.ascending(a.groupLabel, b.groupLabel);
+      if (groupOrder) return groupOrder;
+    }
+    if (state.atlasX === "country") return compareAtlasCountries(a, b);
+    const gapKey = state.atlasRelativeEncoding ? "proportionalGap" : "gapTraining";
+    if (state.atlasOrder === "under") return d3.ascending(a[gapKey], b[gapKey]) || xDim.order(a.x, b.x);
+    if (state.atlasOrder === "over") return d3.descending(a[gapKey], b[gapKey]) || xDim.order(a.x, b.x);
+    if (state.atlasOrder === "exposure") return d3.descending(a.recShare, b.recShare) || xDim.order(a.x, b.x);
+    if (state.atlasOrder === "artists") return d3.descending(a.artists, b.artists) || xDim.order(a.x, b.x);
+    if (state.atlasOrder === "name") return xDim.order(a.x, b.x);
+    return d3.descending(a.salience, b.salience) || xDim.order(a.x, b.x);
+  });
+  const xRowsVisible = xRows;
+  const xValues = xRowsVisible.map((row) => row.x);
+  const yValues = [...new Set(rawCells.map((cell) => cell.y))]
+    .sort(yDim.order);
+  const availableExtendedGenders = genderDimensionVisible
+    ? [...new Set(artistDistributionCells(model, iteration, state.atlasX, state.atlasY)
+      .flatMap((cell) => [cell.xKey === "gender" ? cell.x : null, cell.yKey === "gender" ? cell.y : null])
+      .filter(Boolean))]
+      .filter((gender) => !["f", "m"].includes(gender))
+    : [];
+  const toggle = document.querySelector("#atlasGenderToggle");
+  if (toggle) {
+    toggle.hidden = !genderDimensionVisible || !availableExtendedGenders.length;
+    toggle.textContent = state.showExtendedArtistGenders ? "hide extra genders" : "show more genders";
+    toggle.setAttribute("aria-pressed", String(state.showExtendedArtistGenders));
+  }
+  if (els.atlasRelativeEncoding) {
+    els.atlasRelativeEncoding.checked = state.atlasRelativeEncoding;
+  }
+  const cellByKey = new Map(rawCells.map((cell) => [`${cell.x}-${cell.y}`, cell]));
+  const cells = yValues.flatMap((y) => xValues.map((x) => cellByKey.get(`${x}-${y}`) || {
+    id: `${x}-${y}`,
+    x,
+    y,
+    xKey: state.atlasX,
+    yKey: state.atlasY,
+    country: state.atlasX === "country" ? x : (state.atlasY === "country" ? y : ""),
+    gender: state.atlasX === "gender" ? x : (state.atlasY === "gender" ? y : ""),
+    artists: 0,
+    catalogShare: 0,
+    trainingShare: 0,
+    recShare: 0,
+    gapTraining: 0,
+    gapStd: 0,
+    gapMin: 0,
+    gapMax: 0,
+    exposedArtists: 0
+  }));
+  const atlasMargin = { top: state.atlasGrouping === "none" ? 48 : 82, right: 62, bottom: 42, left: 56 };
+  const targetCellHeight = state.atlasY === "gender" ? 36 : 32;
+  const targetRowGap = yValues.length > 8 ? 3 : 5;
+  const targetPlotHeight = Math.max(68, Math.min(340, (yValues.length * targetCellHeight) + (Math.max(0, yValues.length - 1) * targetRowGap)));
+  node.style.flex = "0 0 auto";
+  node.style.height = `${atlasMargin.top + targetPlotHeight + atlasMargin.bottom}px`;
+  const frame = chartFrame("#groupLens", atlasMargin);
+  const plotHeight = Math.max(68, Math.min(targetPlotHeight, frame.innerHeight));
+  const xPadding = Math.max(0.03, Math.min(0.24, xValues.length > 26 ? 0.05 : 0.1));
+  const yPadding = Math.max(0.02, Math.min(0.12, yValues.length > 8 ? 0.03 : 0.05));
+  const x = d3.scaleBand().domain(xValues).range([0, frame.innerWidth]).padding(xPadding);
+  const y = d3.scaleBand().domain(yValues).range([0, plotHeight]).padding(yPadding);
+  rawCells.forEach((cell) => {
+    const baseline = Math.max(cell.trainingShare, 0.00001);
+    cell.proportionalGap = (cell.recShare - cell.trainingShare) / baseline;
+  });
+  const maxAbsolute = d3.max(rawCells, (cell) => Math.max(cell.catalogTracks, cell.trainingCount, cell.recExposure)) || 1;
+  const maxGap = state.atlasRelativeEncoding
+    ? Math.max(0.5, Math.min(4, d3.quantile(rawCells.map((cell) => Math.abs(cell.proportionalGap)).sort(d3.ascending), 0.92) || 1))
+    : Math.max(0.04, d3.max(rawCells, (cell) => Math.abs(cell.gapTraining)) || 0.1);
+  const biasColors = {
+    under: "#c46a4a",
+    neutral: "#d7cfad",
+    over: "#3f7f93"
+  };
+  const gapColor = d3.scaleDiverging([-maxGap, 0, maxGap], [biasColors.under, biasColors.neutral, biasColors.over]);
+  const cellHeight = Math.min(y.bandwidth(), state.atlasY === "gender" ? 36 : 32);
+  const barHeight = Math.max(9, cellHeight * 0.52);
+  const barWidth = Math.max(2, Math.min(6, x.bandwidth() * 0.16));
+  const globalBarScale = d3.scaleLinear().domain([0, state.atlasRelativeEncoding ? 1 : maxAbsolute]).range([0, barHeight]);
+
+  const barCols = [
+    { key: state.atlasRelativeEncoding ? "catalogShare" : "catalogTracks", label: "catalog", x: 0, opacity: 0.55 },
+    { key: state.atlasRelativeEncoding ? "trainingShare" : "trainingCount", label: "training", x: 0, opacity: 0.73 },
+    { key: state.atlasRelativeEncoding ? "recShare" : "recExposure", label: "rec. exposure", x: 0, opacity: 0.96 }
+  ];
+  const drawTripletBars = (selection, maxHeight, width, horizontal = false) => {
+    const gap = Math.max(1.5, width * 0.24);
+    const markWidth = Math.max(2, (width - gap * 2) / 3);
+    const localScale = d3.scaleLinear().domain([0, state.atlasRelativeEncoding ? 1 : maxAbsolute]).range([0, maxHeight]);
+    selection.selectAll("rect.triplet-bar").data((datum) => {
+      const values = barCols.map((bar) => datum[bar.key] || 0);
+      const localMax = Math.max(...values, 0.00001);
+      return barCols.map((bar, index) => ({ ...bar, index, value: state.atlasRelativeEncoding ? values[index] / localMax : values[index] }));
+    }).join("rect")
+      .attr("class", "triplet-bar")
+      .attr("x", (d) => horizontal ? 0 : (d.index - 1) * (markWidth + gap))
+      .attr("y", (d) => horizontal ? (d.index - 1) * (markWidth + gap) : -localScale(d.value))
+      .attr("width", (d) => horizontal ? localScale(d.value) : markWidth)
+      .attr("height", (d) => horizontal ? markWidth : localScale(d.value))
+      .attr("rx", 1)
+      .attr("fill", colors.ink)
+      .attr("fill-opacity", (d) => d.opacity);
+  };
+
+  frame.g.append("g")
+    .attr("class", "axis")
+    .attr("transform", `translate(0,${plotHeight})`)
+    .call(d3.axisBottom(x).tickSize(0).tickFormat((value) => shortAxisTick(xDim, value)))
+    .selectAll("text")
+    .attr("text-anchor", "end")
+    .attr("dx", "-0.45em")
+    .attr("dy", "0.12em")
+    .attr("transform", "rotate(-58)")
+    .each(function(value) {
+      d3.select(this).append("title").text(xDim.format(value));
+    });
+  frame.g.append("g")
+    .attr("class", "axis")
+    .call(d3.axisLeft(y).tickSize(0).tickFormat((value) => shortAxisTick(yDim, value)))
+    .selectAll("text")
+    .each(function(value) {
+      d3.select(this).append("title").text(yDim.format(value));
+    });
+  frame.g.selectAll(".domain").remove();
+  frame.g.append("text")
+    .attr("class", "axis-label")
+    .attr("x", frame.innerWidth)
+    .attr("y", plotHeight + frame.margin.bottom - 4)
+    .attr("text-anchor", "end")
+    .text(xDim.label);
+  frame.g.append("text")
+    .attr("class", "axis-label")
+    .attr("x", -plotHeight / 2)
+    .attr("y", -frame.margin.left + 12)
+    .attr("transform", "rotate(-90)")
+    .attr("text-anchor", "middle")
+    .text(yDim.label);
+  if (state.atlasX === "country" && state.atlasGrouping !== "none") {
+    const segments = [];
+    xRowsVisible.forEach((row, index) => {
+      const last = segments[segments.length - 1];
+      if (!last || last.label !== row.groupLabel) {
+        segments.push({ label: row.groupLabel, start: index, end: index });
+      } else {
+        last.end = index;
+      }
+    });
+    const groupLayer = frame.g.append("g").attr("class", "atlas-country-groups");
+    segments.forEach((segment) => {
+      const startX = x(xValues[segment.start]);
+      const endX = x(xValues[segment.end]) + x.bandwidth();
+      groupLayer.append("rect")
+        .attr("x", startX)
+        .attr("y", -62)
+        .attr("width", Math.max(1, endX - startX))
+        .attr("height", 15)
+        .attr("rx", 4)
+        .attr("fill", colors.pale)
+        .attr("stroke", colors.line);
+      groupLayer.append("text")
+        .attr("x", (startX + endX) / 2)
+        .attr("y", -51)
+        .attr("text-anchor", "middle")
+        .attr("fill", colors.ink)
+        .attr("font-size", 10)
+        .attr("font-weight", 800)
+        .text(segment.label.toUpperCase());
+      groupLayer.append("line")
+        .attr("x1", startX)
+        .attr("x2", endX)
+        .attr("y1", -43)
+        .attr("y2", -43)
+        .attr("stroke", colors.ink)
+        .attr("stroke-opacity", 0.32)
+        .attr("stroke-width", 1.4)
+        .attr("stroke-linecap", "round");
+      if (segment.end < xValues.length - 1) {
+        const boundaryX = x(xValues[segment.end]) + x.bandwidth() + x.step() * 0.05;
+        groupLayer.append("line")
+          .attr("x1", boundaryX)
+          .attr("x2", boundaryX)
+          .attr("y1", -38)
+          .attr("y2", plotHeight)
+          .attr("stroke", colors.line)
+          .attr("stroke-dasharray", "3 4");
+      }
+    });
+  }
+
+  const xAggregates = xValues.map((value) => aggregateArtistCells(rawCells, "x", value));
+  const yAggregates = yValues.map((value) => aggregateArtistCells(rawCells, "y", value));
+  const topLayer = frame.g.append("g").attr("class", "atlas-column-aggregates");
+  const columnSummaries = topLayer.selectAll("g.column-summary").data(xAggregates).join("g")
+    .attr("transform", (d) => `translate(${x(d.value) + x.bandwidth() / 2},-10)`)
+    .on("mousemove", (event, d) => showTip(event, `<strong>${xDim.format(d.value)} total</strong><br>catalog ${pct(d.catalogShare)}<br>training ${pct(d.trainingShare)}<br>recommendation ${pct(d.recShare)}<br>bias ${d3.format("+.1%")(d.gapTraining)}`))
+    .on("mouseleave", hideTip);
+  columnSummaries.append("rect")
+    .attr("x", -12)
+    .attr("y", -25)
+    .attr("width", 24)
+    .attr("height", 28)
+    .attr("rx", 4)
+    .attr("fill", colors.paper)
+    .attr("fill-opacity", 0.86)
+    .attr("stroke", colors.line);
+  columnSummaries.call((sel) => drawTripletBars(sel, 20, Math.min(18, x.bandwidth() * 0.78), false));
+  topLayer.append("text")
+    .attr("x", 0)
+    .attr("y", -33)
+    .attr("fill", colors.muted)
+    .attr("font-size", 8)
+    .attr("font-weight", 760)
+    .text("column totals");
+
+  const rowLayer = frame.g.append("g").attr("class", "atlas-row-aggregates");
+  const rowSummaries = rowLayer.selectAll("g.row-summary").data(yAggregates).join("g")
+    .attr("transform", (d) => `translate(${frame.innerWidth + 28},${y(d.value) + y.bandwidth() / 2 + 10})`)
+    .on("mousemove", (event, d) => showTip(event, `<strong>${yDim.format(d.value)} total</strong><br>catalog ${pct(d.catalogShare)}<br>training ${pct(d.trainingShare)}<br>recommendation ${pct(d.recShare)}<br>bias ${d3.format("+.1%")(d.gapTraining)}`))
+    .on("mouseleave", hideTip);
+  rowSummaries.append("rect")
+    .attr("x", -12)
+    .attr("y", -25)
+    .attr("width", 24)
+    .attr("height", 28)
+    .attr("rx", 4)
+    .attr("fill", colors.paper)
+    .attr("fill-opacity", 0.86)
+    .attr("stroke", colors.line);
+  rowSummaries.call((sel) => drawTripletBars(sel, 20, 18, false));
+  rowLayer.append("text")
+    .attr("x", frame.innerWidth + 10)
+    .attr("y", -8)
+    .attr("fill", colors.muted)
+    .attr("font-size", 8)
+    .attr("font-weight", 760)
+    .text("row totals");
+
+  const nodes = frame.g.selectAll("g.artist-atlas-cell").data(cells).join("g")
+    .attr("class", "artist-atlas-cell artist-cell")
+    .attr("data-linked", "true")
+    .attr("data-group-ids", (d) => canCreateAtlasGroup(d) ? state.groups.filter((group) => group.id !== "all" && group.countries?.includes(d.country) && genderCode(group.gender) === genderCode(d.gender)).map((group) => group.id).join(",") : "")
+    .attr("data-base-opacity", 1)
+    .attr("transform", (d) => `translate(${x(d.x) + x.bandwidth() / 2},${y(d.y) + y.bandwidth() / 2})`)
+    .style("cursor", (d) => canCreateAtlasGroup(d) ? "pointer" : "default")
+    .on("click", (event, d) => {
+      event.stopPropagation();
+      if (canCreateAtlasGroup(d)) addArtistGroupFromCell(d);
+    })
+    .on("mousemove", (event, d) => showTip(event, `<strong>${formatAtlasCellLabel(d)}</strong><br>${d.artists} artists, ${d.exposedArtists || 0} exposed<br>catalog ${pct(d.catalogShare)} / ${d3.format(",")(Math.round(d.catalogTracks))} tracks<br>training ${pct(d.trainingShare)} / ${d3.format(",")(Math.round(d.trainingCount))} interactions<br>recommendation ${pct(d.recShare)} / ${fmt(d.recExposure)} exposure<br>encoding ${state.atlasRelativeEncoding ? "group-wise normalized" : "global absolute"}<br>absolute gap ${d3.format("+.1%")(d.gapTraining)}<br>proportional gap ${d3.format("+.0%")(d.proportionalGap || 0)}<br>within-group SD ${d3.format(".2%")(d.gapStd || 0)}<br>artist gap range ${d3.format("+.1%")(d.gapMin || 0)} to ${d3.format("+.1%")(d.gapMax || 0)}${canCreateAtlasGroup(d) ? "<br><small>click to create artist group</small>" : ""}`))
+    .on("mouseleave", hideTip);
+  nodes.append("rect")
+    .attr("x", -x.bandwidth() / 2)
+    .attr("y", -cellHeight / 2)
+    .attr("width", x.bandwidth())
+    .attr("height", cellHeight)
+    .attr("rx", 4)
+    .attr("fill", (d) => d.artists ? gapColor(Math.max(-maxGap, Math.min(maxGap, state.atlasRelativeEncoding ? d.proportionalGap : d.gapTraining))) : "#ffffff")
+    .attr("stroke", (d) => canCreateAtlasGroup(d) && state.groups.some((group) => group.id === state.focusGroupId && group.countries?.includes(d.country) && genderCode(group.gender) === genderCode(d.gender)) ? colors.ink : colors.line)
+    .attr("stroke-width", (d) => canCreateAtlasGroup(d) && state.groups.some((group) => group.id === state.focusGroupId && group.countries?.includes(d.country) && genderCode(group.gender) === genderCode(d.gender)) ? 2 : 1);
+  const barBase = cellHeight / 2 - 7;
+  barCols[0].x = -barWidth * 1.8;
+  barCols[1].x = 0;
+  barCols[2].x = barWidth * 1.8;
+  nodes.selectAll("rect.microbar-bg").data(barCols).join("rect")
+    .attr("class", "microbar-bg")
+    .attr("x", (d) => d.x - barWidth / 2)
+    .attr("y", barBase - barHeight)
+    .attr("width", barWidth)
+    .attr("height", barHeight)
+    .attr("rx", 1)
+    .attr("fill", colors.paper)
+    .attr("fill-opacity", 0.7);
+  nodes.selectAll("rect.microbar").data((cell) => {
+    const values = barCols.map((bar) => cell[bar.key] || 0);
+    const localMax = Math.max(...values, 0.00001);
+    return barCols.map((bar, index) => ({ ...bar, value: state.atlasRelativeEncoding ? values[index] / localMax : values[index] }));
+  }).join("rect")
+    .attr("class", "microbar")
+    .attr("x", (d) => d.x - barWidth / 2)
+    .attr("y", (d) => barBase - globalBarScale(d.value))
+    .attr("width", barWidth)
+    .attr("height", (d) => globalBarScale(d.value))
+    .attr("rx", 1)
+    .attr("fill", colors.ink)
+    .attr("fill-opacity", (d) => d.opacity);
+  applyLinkedHover();
+}
+
+function renderArtistGapBars() {
+  const custom = customGroups();
+  const groups = state.groups;
+  const model = activeModel();
+  const iteration = latestIteration(model);
+  const data = groups.map((group) => artistRepresentationMetric(model, group, iteration)).filter((row) => row.artists);
+  const node = document.querySelector("#groupBars");
+  if (!custom.length) {
+    node.innerHTML = `<div class="empty-state">Click a country/gender cell in the artist matrix or create an artist group to see bias bars.</div>`;
+    return;
+  }
+  const frame = chartFrame("#groupBars", { top: 20, right: 18, bottom: 54, left: 72 });
+  const metrics = [
+    { key: "catalogShare", label: "catalog" },
+    { key: "trainingShare", label: "training" },
+    { key: "recShare", label: "recommendation" }
+  ];
+  const x0 = d3.scaleBand().domain(data.map((d) => d.group.id)).range([0, frame.innerWidth]).padding(0.18);
+  const x1 = d3.scaleBand().domain(metrics.map((d) => d.key)).range([0, x0.bandwidth()]).padding(0.08);
+  const y = d3.scaleLinear().domain([0, d3.max(data, (row) => d3.max(metrics, (metric) => row[metric.key])) || 1]).nice().range([frame.innerHeight, 0]);
+  frame.g.append("g").attr("class", "grid").call(d3.axisLeft(y).ticks(5).tickSize(-frame.innerWidth).tickFormat(""));
+  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(5).tickFormat(d3.format(".0%")));
+  frame.g.append("g").attr("class", "axis").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x0).tickFormat((id) => data.find((d) => d.group.id === id)?.group.name || id));
+  addAxisLabels(frame, "artist group", "share");
+  const rows = data.flatMap((groupRow) => metrics.map((metric) => ({ ...groupRow, metric, value: groupRow[metric.key] })));
+  const fills = { catalogShare: "#aeb7b1", trainingShare: "#6f7b74", recShare: "#2f6f9f" };
+  frame.g.selectAll("rect.share-bar").data(rows).join("rect")
+    .attr("class", "share-bar")
+    .attr("data-linked", "true")
+    .attr("data-group-id", (d) => d.group.id)
+    .attr("data-base-opacity", 0.9)
+    .attr("x", (d) => x0(d.group.id) + x1(d.metric.key))
+    .attr("y", (d) => y(d.value))
+    .attr("width", x1.bandwidth())
+    .attr("height", (d) => frame.innerHeight - y(d.value))
+    .attr("rx", 3)
+    .attr("fill", (d) => fills[d.metric.key])
+    .on("mouseenter", (_, d) => setHoverGroup(d.group.id))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.group.name}</strong><br>${d.metric.label}: ${pct(d.value)}<br>bias ${d3.format("+.1%")(d.gapTraining)}`))
+    .on("mouseleave", () => {
+      hideTip();
+      clearHover();
+    });
+  frame.g.selectAll("text.gap-label").data(data).join("text")
+    .attr("class", "gap-label")
+    .attr("x", (d) => x0(d.group.id) + x0.bandwidth() / 2)
+    .attr("y", (d) => Math.max(10, y(Math.max(d.catalogShare, d.trainingShare, d.recShare)) - 6))
+    .attr("text-anchor", "middle")
+    .attr("fill", (d) => d.gapTraining < 0 ? colors.red : colors.blue)
+    .attr("font-size", 10)
+    .attr("font-weight", 800)
+    .text((d) => d3.format("+.1%")(d.gapTraining));
+  applyLinkedHover();
+}
+
+function renderArtistBaselineBars() {
+  const model = activeModel();
+  const iteration = latestIteration(model);
+  const rows = artistDistributionCells(model, iteration)
+    .sort((a, b) => d3.descending(a.recShare, b.recShare))
+    .slice(0, 12);
+  const frame = chartFrame("#userScatter", { top: 16, right: 20, bottom: 72, left: 54 });
+  const x = d3.scaleBand().domain(rows.map((d) => `${d.country}/${d.gender}`)).range([0, frame.innerWidth]).padding(0.18);
+  const y = d3.scaleLinear().domain([0, d3.max(rows, (d) => Math.max(d.catalogShare, d.trainingShare, d.recShare)) || 1]).nice().range([frame.innerHeight, 0]);
+  const metrics = [
+    { key: "catalogShare", label: "catalog", color: "#aeb7b1" },
+    { key: "trainingShare", label: "training", color: "#6f7b74" },
+    { key: "recShare", label: "recommendation", color: "#2f6f9f" }
+  ];
+  const x1 = d3.scaleBand().domain(metrics.map((d) => d.key)).range([0, x.bandwidth()]).padding(0.1);
+  frame.g.append("g").attr("class", "grid").call(d3.axisLeft(y).ticks(4).tickSize(-frame.innerWidth).tickFormat(""));
+  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(4).tickFormat(d3.format(".0%")));
+  frame.g.append("g").attr("class", "axis artist-tick").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).tickSize(0))
+    .selectAll("text").attr("text-anchor", "end").attr("dx", "-0.45em").attr("dy", "0.12em").attr("transform", "rotate(-58)");
+  addAxisLabels(frame, "largest artist intersections by recommendation exposure", "share");
+  frame.g.selectAll("rect.baseline-bar").data(rows.flatMap((row) => metrics.map((metric) => ({ ...row, metric, value: row[metric.key] })))).join("rect")
+    .attr("class", "baseline-bar")
+    .attr("x", (d) => x(`${d.country}/${d.gender}`) + x1(d.metric.key))
+    .attr("y", (d) => y(d.value))
+    .attr("width", x1.bandwidth())
+    .attr("height", (d) => frame.innerHeight - y(d.value))
+    .attr("rx", 2)
+    .attr("fill", (d) => d.metric.color)
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.country}/${d.gender}</strong><br>${d.metric.label}: ${pct(d.value)}`))
+    .on("mouseleave", hideTip);
+}
+
+function renderArtistGroupDetails() {
+  const model = activeModel();
+  const group = focusGroup();
+  const iteration = latestIteration(model);
+  const metric = artistRepresentationMetric(model, group, iteration);
+  document.querySelector("#selectedUserLabel").textContent = group.name;
+  document.querySelector("#setOverlap").innerHTML = `
+    <div class="user-panel">
+      <div class="user-card">
+        <div><strong>${pct(metric.catalogShare)}</strong>catalog share</div>
+        <div><strong>${pct(metric.trainingShare)}</strong>training share</div>
+        <div><strong>${pct(metric.recShare)}</strong>rec. exposure</div>
+      </div>
+      <div><strong>${group.name}</strong>: ${metric.artists} artists, bias ${d3.format("+.1%")(metric.gapTraining)}.</div>
+    </div>
+  `;
+}
+
+function renderArtistExposureRank() {
+  const model = activeModel();
+  const group = focusGroup();
+  const iteration = latestIteration(model);
+  const groupArtistNames = new Set(artistRowsForGroup(model, group).map((artist) => artist.artist));
+  const rows = artistExposureForRun(model, iteration)
+    .filter((artist) => group.id === "all" || groupArtistNames.has(artist.artist))
+    .sort((a, b) => d3.descending(a.exposure, b.exposure))
+    .slice(0, 18);
+  const node = document.querySelector("#providerGlyphs");
+  if (!rows.length) {
+    node.innerHTML = `<div class="empty-state">No recommendation exposure for the selected artist group.</div>`;
+    return;
+  }
+  const frame = chartFrame("#providerGlyphs", { top: 18, right: 20, bottom: 58, left: 108 });
+  const y = d3.scaleBand().domain(rows.map((d) => d.artist)).range([0, frame.innerHeight]).padding(0.18);
+  const x = d3.scaleLinear().domain([0, d3.max(rows, (d) => d.exposure) || 1]).nice().range([0, frame.innerWidth]);
+  frame.g.append("g").attr("class", "grid").call(d3.axisBottom(x).ticks(4).tickSize(frame.innerHeight).tickFormat(""));
+  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).tickSize(0).tickFormat((label) => label.length > 17 ? `${label.slice(0, 16)}.` : label));
+  frame.g.append("g").attr("class", "axis").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).ticks(4));
+  addAxisLabels(frame, "recommendation exposure", "artist");
+  frame.g.selectAll("rect.artist-rank").data(rows).join("rect")
+    .attr("class", "artist-rank")
+    .attr("data-linked", "true")
+    .attr("data-provider-label", (d) => d.artist)
+    .attr("data-group-ids", (d) => providerGroupMemberships(d).map((g) => g.id).join(","))
+    .attr("data-base-opacity", 0.88)
+    .attr("x", 0)
+    .attr("y", (d) => y(d.artist))
+    .attr("width", (d) => x(d.exposure))
+    .attr("height", y.bandwidth())
+    .attr("rx", 3)
+    .attr("fill", (d) => labelColorForProvider(d) === colors.muted ? colorForGroup(group) : labelColorForProvider(d))
+    .on("mouseenter", (_, d) => setHoverProvider(d.artist))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artist}</strong><br>${d.country}, ${genderLabel(d.gender)}<br>exposure ${fmt(d.exposure)}`))
+    .on("mouseleave", () => {
+      hideTip();
+      clearHover();
+    });
+  applyLinkedHover();
+}
+
+function userRelationRows(model, iteration = latestIteration(model)) {
+  const artistNames = selectedArtistNameSet(model);
+  return state.userGroups
+    .map((group) => userArtistRelationMetric(model, group, iteration, artistNames))
+    .filter((row) => row.users > 0);
+}
+
+function renderFocusedArtistGroupPrompt(selector) {
+  const node = document.querySelector(selector);
+  if (node) node.innerHTML = `<div class="empty-state">Select or create an artist group above to inspect its exposure across user groups.</div>`;
+}
+
+function pairwiseArtistUserRows(model, iteration = latestIteration(model)) {
+  const userGroups = state.userGroups.filter((group) => rowsForUserGroup(model, group).length > 0);
+  return state.groups.filter((group) => artistRowsForGroup(model, group).length > 0).flatMap((artistGroup) => {
+    const artistNames = new Set(artistRowsForGroup(model, artistGroup).map((artist) => artist.artist));
+    return userGroups.map((userGroup) => ({
+      artistGroup,
+      userGroup,
+      ...userArtistRelationMetric(model, userGroup, iteration, artistNames)
+    }));
+  });
+}
+
+function renderUserArtistExposureBars() {
+  const model = activeModel();
+  const iteration = latestIteration(model);
+  const node = document.querySelector("#userArtistExposureChart");
+  if (!node) return;
+  const artistGroups = state.groups.filter((group) => artistRowsForGroup(model, group).length > 0);
+  const userGroups = state.userGroups.filter((group) => rowsForUserGroup(model, group).length > 0);
+  const rows = pairwiseArtistUserRows(model, iteration);
+  if (!artistGroups.length || !rows.length) {
+    node.innerHTML = `<div class="empty-state">Create at least one artist group and one user group to compare exposure between both group families.</div>`;
+    return;
+  }
+  const frame = squareChartFrame("#userArtistExposureChart", { top: 42, right: 14, bottom: 32, left: 112 });
+  addUserPatternDefs(frame.svg, userGroups, colors.ink);
+  const x = d3.scaleBand().domain(artistGroups.map((group) => group.id)).range([0, frame.innerWidth]).padding(0.12);
+  const y = d3.scaleBand().domain(userGroups.map((group) => group.id)).range([0, frame.innerHeight]).padding(0.14);
+  const maxShare = d3.max(rows, (d) => d.exposureShare) || 0.01;
+  const size = exposureRadiusScale(maxShare, [0, Math.min(x.bandwidth(), y.bandwidth()) * 0.42]);
+
+  frame.g.append("g").attr("class", "axis artist-matrix-axis")
+    .attr("transform", "translate(0,-6)")
+    .call(d3.axisTop(x).tickSize(0).tickFormat((id) => {
+      const group = artistGroups.find((item) => item.id === id);
+      return group?.name.length > 12 ? `${group.name.slice(0, 11)}.` : group?.name;
+    }));
+  frame.g.selectAll(".artist-matrix-axis text")
+    .attr("text-anchor", "start")
+    .attr("transform", "rotate(-28)")
+    .attr("dx", 4)
+    .attr("dy", -2)
+    .attr("fill", (id) => colorForGroup(artistGroups.find((group) => group.id === id)));
+
+  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).tickSize(0).tickFormat((id) => {
+    const group = userGroups.find((item) => item.id === id);
+    return group?.name.length > 15 ? `${group.name.slice(0, 14)}.` : group?.name;
+  }));
+  addAxisLabels(frame, "artist groups whose tracks are recommended", "user groups receiving recommendations");
+
+  const cells = frame.g.selectAll("g.artist-user-cell").data(rows).join("g")
+    .attr("class", "artist-user-cell")
+    .attr("transform", (d) => `translate(${x(d.artistGroup.id)},${y(d.userGroup.id)})`)
+    .on("click", (_, d) => {
+      state.focusGroupId = d.artistGroup.id;
+      state.focusUserGroupId = d.userGroup.id;
+      renderAll();
+    })
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artistGroup.name} x ${d.userGroup.name}</strong><br>${pct(d.exposureShare)} of this user group's top-k exposure<br>${d3.format(",")(d.affectedUsers)} of ${d3.format(",")(d.users)} users affected<br>NDCG@10 ${fmt(d.ndcg)}`))
+    .on("mouseleave", hideTip);
+
+  cells.append("rect")
+    .attr("width", x.bandwidth())
+    .attr("height", y.bandwidth())
+    .attr("rx", 4)
+    .attr("fill", "transparent");
+
+  cells.append("circle")
+    .attr("cx", x.bandwidth() / 2)
+    .attr("cy", y.bandwidth() / 2)
+    .attr("r", (d) => size(d.exposureShare))
+    .attr("fill", (d) => colorForGroup(d.artistGroup))
+    .attr("fill-opacity", 0.78);
+
+  cells.append("circle")
+    .attr("cx", x.bandwidth() / 2)
+    .attr("cy", y.bandwidth() / 2)
+    .attr("r", (d) => size(d.exposureShare))
+    .attr("fill", (d) => `url(#${userPatternId(d.userGroup)})`)
+    .attr("stroke", (d) => strokeForGroup(d.userGroup))
+    .attr("stroke-width", 0.8)
+    .attr("pointer-events", "none");
+
+  cells.filter((d) => d.artistGroup.id === state.focusGroupId && d.userGroup.id === state.focusUserGroupId)
+    .append("circle")
+    .attr("cx", x.bandwidth() / 2)
+    .attr("cy", y.bandwidth() / 2)
+    .attr("r", (d) => Math.max(4, size(d.exposureShare) + 4))
+    .attr("fill", "none")
+    .attr("stroke", colors.ink)
+    .attr("stroke-width", 2);
+
+}
+
+function renderUserArtistOutcomeChart() {
+  const model = activeModel();
+  const iteration = latestIteration(model);
+  const rows = userRelationRows(model, iteration);
+  const node = document.querySelector("#userArtistOutcomeChart");
+  if (!node) return;
+  if (!rows.length) {
+    node.innerHTML = `<div class="empty-state">No user cohorts available for this iteration.</div>`;
+    return;
+  }
+  const frame = squareChartFrame("#userArtistOutcomeChart", { top: 16, right: 22, bottom: 36, left: 48 });
+  addUserPatternDefs(frame.svg, state.userGroups, colors.ink);
+  const x = d3.scaleLinear().domain([0, d3.max(rows, (d) => d.exposureShare) || 0.01]).nice().range([0, frame.innerWidth]);
+  const ndcgExtent = d3.extent(rows, (d) => d.ndcg);
+  if (ndcgExtent[0] === ndcgExtent[1]) {
+    ndcgExtent[0] = Math.max(0, ndcgExtent[0] - 0.02);
+    ndcgExtent[1] = Math.min(1, ndcgExtent[1] + 0.02);
+  }
+  const y = d3.scaleLinear().domain(ndcgExtent).nice().range([frame.innerHeight, 0]);
+  const r = exposureRadiusScale(d3.max(rows, (d) => d.selectedExposure), [5, 18]);
+  const allUsers = rows.find((row) => row.group.id === "all-users");
+
+  frame.g.append("g").attr("class", "grid").call(d3.axisLeft(y).ticks(4).tickSize(-frame.innerWidth).tickFormat(""));
+  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(4));
+  frame.g.append("g").attr("class", "axis").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).ticks(4).tickFormat(d3.format(".0%")));
+  addAxisLabels(frame, "selected artist exposure share", "NDCG@10");
+
+  if (allUsers) {
+    frame.g.append("line")
+      .attr("x1", x(allUsers.exposureShare)).attr("x2", x(allUsers.exposureShare))
+      .attr("y1", 0).attr("y2", frame.innerHeight)
+      .attr("stroke", colors.avgInk).attr("stroke-dasharray", "4 4");
+    frame.g.append("line")
+      .attr("x1", 0).attr("x2", frame.innerWidth)
+      .attr("y1", y(allUsers.ndcg)).attr("y2", y(allUsers.ndcg))
+      .attr("stroke", colors.avgInk).attr("stroke-dasharray", "4 4");
+  }
+
+  frame.g.selectAll("circle.user-outcome-dot").data(rows).join("circle")
+    .attr("class", "user-outcome-dot")
+    .attr("cx", (d) => x(d.exposureShare))
+    .attr("cy", (d) => y(d.ndcg))
+    .attr("r", (d) => r(d.selectedExposure))
+    .attr("fill", (d) => d.group.id === "all-users" ? colors.avg : `url(#${userPatternId(d.group)})`)
+    .attr("fill-opacity", 0.92)
+    .attr("stroke", (d) => d.group.id === state.focusUserGroupId ? colors.ink : strokeForUserGroup(d.group))
+    .attr("stroke-width", (d) => d.group.id === state.focusUserGroupId ? 2 : 1)
+    .on("click", (_, d) => {
+      state.focusUserGroupId = state.focusUserGroupId === d.group.id ? "all-users" : d.group.id;
+      renderAll();
+    })
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.group.name}</strong><br>${pct(d.exposureShare)} selected-artist exposure<br>${fmt(d.selectedExposure)} recommendation exposure<br>NDCG@10 ${fmt(d.ndcg)}<br>${d3.format(",")(d.users)} users`))
+    .on("mouseleave", hideTip);
+
+  frame.g.selectAll("text.user-outcome-label").data(rows).join("text")
+    .attr("class", "user-outcome-label")
+    .attr("x", (d) => Math.min(frame.innerWidth - 42, x(d.exposureShare) + r(d.selectedExposure) + 4))
+    .attr("y", (d) => y(d.ndcg) + 3)
+    .attr("fill", colors.muted)
+    .attr("font-size", 9)
+    .attr("font-weight", 700)
+    .text((d) => d.group.name.length > 14 ? `${d.group.name.slice(0, 13)}.` : d.group.name);
+}
+
+function renderUserArtistEvolution() {
+  const model = activeModel();
+  const node = document.querySelector("#userArtistEvolutionChart");
+  if (!node) return;
+  const artistNames = selectedArtistNameSet(model);
+  const iterations = currentIterations(model);
+  const rows = state.userGroups.filter((group) => rowsForUserGroup(model, group).length > 0);
+  if (!rows.length || !iterations.length) {
+    node.innerHTML = `<div class="empty-state">No user evolution available.</div>`;
+    return;
+  }
+  const series = rows.map((group) => ({
+    group,
+    values: iterations.map((iteration) => userArtistRelationMetric(model, group, iteration, artistNames))
+  }));
+  const frame = chartFrame("#userArtistEvolutionChart", { top: 18, right: 122, bottom: 36, left: 50 });
+  addUserPatternDefs(frame.svg, rows, colors.ink);
+  const x = d3.scalePoint().domain(iterations).range([0, frame.innerWidth]).padding(0.35);
+  const y = d3.scaleLinear().domain([0, d3.max(series, (s) => d3.max(s.values, (d) => d.exposureShare)) || 0.01]).nice().range([frame.innerHeight, 0]);
+  const line = d3.line()
+    .x((d) => x(d.iteration))
+    .y((d) => y(d.exposureShare))
+    .curve(d3.curveMonotoneX);
+
+  frame.g.append("g").attr("class", "grid").call(d3.axisLeft(y).ticks(4).tickSize(-frame.innerWidth).tickFormat(""));
+  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(4).tickFormat(d3.format(".0%")));
+  frame.g.append("g").attr("class", "axis iteration-axis")
+    .attr("transform", `translate(0,${frame.innerHeight})`)
+    .call(d3.axisBottom(x).tickFormat((d) => `iteration ${d}`));
+  addAxisLabels(frame, "iterations", "selected artist exposure share");
+
+  frame.g.append("line")
+    .attr("x1", x(latestIteration(model))).attr("x2", x(latestIteration(model)))
+    .attr("y1", 0).attr("y2", frame.innerHeight)
+    .attr("stroke", colors.ink)
+    .attr("stroke-opacity", 0.22);
+
+  frame.g.selectAll("path.user-evolution-line").data(series).join("path")
+    .attr("class", "user-evolution-line")
+    .attr("fill", "none")
+    .attr("stroke", (d) => d.group.id === "all-users" ? colors.avgInk : colors.ink)
+    .attr("stroke-width", (d) => d.group.id === state.focusUserGroupId ? 3.2 : 2.1)
+    .attr("stroke-opacity", (d) => d.group.id === state.focusUserGroupId || state.focusUserGroupId === "all-users" ? 0.96 : 0.68)
+    .attr("stroke-dasharray", (d) => userLineDash(d.group))
+    .attr("d", (d) => line(d.values));
+
+  const flat = series.flatMap((s) => s.values);
+  const pointRadius = exposureRadiusScale(d3.max(flat, (d) => d.selectedExposure), [3.2, 6]);
+  frame.g.selectAll("circle.user-evolution-point").data(flat).join("circle")
+    .attr("class", "user-evolution-point")
+    .attr("cx", (d) => x(d.iteration))
+    .attr("cy", (d) => y(d.exposureShare))
+    .attr("r", (d) => pointRadius(d.selectedExposure) + (d.iteration === latestIteration(model) ? 0.8 : 0))
+    .attr("fill", (d) => d.group.id === "all-users" ? colors.avg : `url(#${userPatternId(d.group)})`)
+    .attr("stroke", colors.ink)
+    .attr("stroke-width", (d) => d.group.id === state.focusUserGroupId ? 1.7 : 1)
+    .on("click", (_, d) => {
+      state.selectedIteration = d.iteration;
+      state.focusUserGroupId = d.group.id;
+      renderAll();
+    })
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.group.name}</strong><br>iteration ${d.iteration}<br>${pct(d.exposureShare)} selected-artist exposure`))
+    .on("mouseleave", hideTip);
+
+  frame.g.selectAll("text.user-evolution-label").data(series).join("text")
+    .attr("x", frame.innerWidth + 8)
+    .attr("y", (d) => y(d.values[d.values.length - 1].exposureShare) + 3)
+    .attr("fill", colors.muted)
+    .attr("font-size", 9)
+    .attr("font-weight", 760)
+    .text((d) => d.group.name.length > 15 ? `${d.group.name.slice(0, 14)}.` : d.group.name);
+
+  const legend = frame.svg.append("g").attr("transform", `translate(${frame.margin.left},${frame.margin.top - 6})`);
+  const legendItems = series.slice(0, 5);
+  legend.selectAll("g.user-line-legend").data(legendItems).join("g")
+    .attr("transform", (_, i) => `translate(${i * 82},0)`)
+    .each(function(d) {
+      const g = d3.select(this);
+      g.append("line")
+        .attr("x1", 0).attr("x2", 22)
+        .attr("y1", 0).attr("y2", 0)
+        .attr("stroke", d.group.id === "all-users" ? colors.avgInk : colors.ink)
+        .attr("stroke-width", 2)
+        .attr("stroke-dasharray", userLineDash(d.group));
+      g.append("text")
+        .attr("x", 26)
+        .attr("y", 3)
+        .attr("fill", colors.muted)
+        .attr("font-size", 8)
+        .attr("font-weight", 700)
+        .text(d.group.name.length > 10 ? `${d.group.name.slice(0, 9)}.` : d.group.name);
+    });
+}
+
+function addArtistGroupFromCell(cell) {
+  if (!canCreateAtlasGroup(cell)) return;
+  const exists = state.groups.some((group) => genderCode(group.gender) === genderCode(cell.gender) && group.countries?.length === 1 && group.countries[0] === cell.country);
+  if (exists) return;
+  const id = `g-${Date.now()}`;
+  state.groups.push({
+    id,
+    name: `${cell.country} / ${genderLabel(cell.gender)}`,
+    color: palette[state.groups.length % palette.length],
+    gender: genderCode(cell.gender),
+    countries: [cell.country],
+    ageMin: null,
+    ageMax: null
+  });
+  state.focusGroupId = id;
+  renderAll();
+}
+
+function clampTourStep() {
+  state.tourStep = Math.max(0, Math.min(tourSteps.length - 1, state.tourStep));
+}
+
+function closeTour() {
+  state.tourOpen = false;
+  els.tourOverlay?.classList.remove("is-open");
+  els.tourOverlay?.setAttribute("aria-hidden", "true");
+}
+
+function openTour(step = 0) {
+  state.tourOpen = true;
+  state.tourStep = step;
+  renderTour();
+}
+
+function positionTourCard(targetRect) {
+  if (!els.tourCard) return;
+  const margin = 12;
+  const cardWidth = Math.min(360, window.innerWidth - margin * 2);
+  const cardHeight = els.tourCard.offsetHeight || 190;
+  let left = targetRect.right + margin;
+  let top = targetRect.top;
+  if (left + cardWidth > window.innerWidth - margin) left = targetRect.left - cardWidth - margin;
+  if (left < margin) left = Math.min(window.innerWidth - cardWidth - margin, margin);
+  if (top + cardHeight > window.innerHeight - margin) top = window.innerHeight - cardHeight - margin;
+  top = Math.max(margin, top);
+  els.tourCard.style.left = `${left}px`;
+  els.tourCard.style.top = `${top}px`;
+}
+
+function tourTargetRect(step) {
+  const selectors = (step.selectors || [step.selector]).filter(Boolean);
+  const rects = selectors
+    .flatMap((selector) => [...document.querySelectorAll(selector)])
+    .map((node) => node.getBoundingClientRect())
+    .filter((rect) => rect.width > 0 && rect.height > 0);
+  if (!rects.length) {
+    const fallback = document.querySelector(".model-tab-frame")?.getBoundingClientRect();
+    return fallback || { left: 12, top: 12, width: 320, height: 180, right: 332, bottom: 192 };
+  }
+  const left = d3.min(rects, (rect) => rect.left);
+  const top = d3.min(rects, (rect) => rect.top);
+  const right = d3.max(rects, (rect) => rect.right);
+  const bottom = d3.max(rects, (rect) => rect.bottom);
+  return { left, top, right, bottom, width: right - left, height: bottom - top };
+}
+
+function renderTour() {
+  if (!els.tourOverlay || !state.tourOpen) return;
+  clampTourStep();
+  const step = tourSteps[state.tourStep];
+  const rect = tourTargetRect(step);
+  const pad = 5;
+  els.tourOverlay.classList.add("is-open");
+  els.tourOverlay.setAttribute("aria-hidden", "false");
+  els.tourSpotlight.style.left = `${Math.max(6, rect.left - pad)}px`;
+  els.tourSpotlight.style.top = `${Math.max(6, rect.top - pad)}px`;
+  els.tourSpotlight.style.width = `${Math.max(30, Math.min(window.innerWidth - 12, rect.width + pad * 2))}px`;
+  els.tourSpotlight.style.height = `${Math.max(30, Math.min(window.innerHeight - 12, rect.height + pad * 2))}px`;
+  els.tourCount.textContent = `${state.tourStep + 1} / ${tourSteps.length}`;
+  els.tourTitle.textContent = step.title;
+  els.tourBody.textContent = step.body;
+  els.tourBack.disabled = state.tourStep === 0;
+  els.tourNext.textContent = state.tourStep === tourSteps.length - 1 ? "Done" : "Next";
+  requestAnimationFrame(() => positionTourCard(rect));
+}
+
 function renderAll() {
   if (!state.models.length) return;
   updateModelControls();
   renderGroupControls();
+  renderUserGroupControls();
+  updateSelectedArtistsStatus();
   updateMetrics();
-  renderTrajectory();
-  renderGroupLens();
-  renderUserScatter();
+  renderArtistRepresentativenessAtlas();
+  renderArtistTrajectory();
   renderArtistScatter();
-  renderProviderGlyphs();
-  renderGroupBars();
-  renderSetOverlap();
-  renderUserPanel();
+  renderUserArtistExposureBars();
+  renderUserArtistOutcomeChart();
+  renderUserArtistEvolution();
+  renderTour();
 }
 
 function addGroupFromControls() {
@@ -1404,7 +3191,8 @@ function addGroupFromControls() {
     gender: els.groupGender.value,
     countries,
     ageMin,
-    ageMax
+    ageMax,
+    artistNames: []
   });
   state.focusGroupId = id;
   els.groupName.value = `Group ${state.groups.length}`;
@@ -1413,6 +3201,31 @@ function addGroupFromControls() {
   els.groupCountry.value = "";
   els.groupAgeMin.value = "";
   els.groupAgeMax.value = "";
+  renderAll();
+}
+
+function addUserGroupFromControls() {
+  const name = els.userGroupName.value.trim() || `User group ${state.userGroups.length}`;
+  const id = `u-${Date.now()}`;
+  const countries = parseCountries(els.userGroupCountry.value);
+  const ageMin = els.userGroupAgeMin.value === "" ? null : num(els.userGroupAgeMin.value);
+  const ageMax = els.userGroupAgeMax.value === "" ? null : num(els.userGroupAgeMax.value);
+  state.userGroups.push({
+    id,
+    name,
+    pattern: els.userGroupPattern.value || userPatternKinds[(state.userGroups.length - 1) % userPatternKinds.length],
+    gender: els.userGroupGender.value,
+    countries,
+    ageMin,
+    ageMax
+  });
+  state.focusUserGroupId = id;
+  els.userGroupName.value = `User group ${state.userGroups.length}`;
+  els.userGroupPattern.value = userPatternKinds[(state.userGroups.length - 1) % userPatternKinds.length];
+  els.userGroupGender.value = "any";
+  els.userGroupCountry.value = "";
+  els.userGroupAgeMin.value = "";
+  els.userGroupAgeMax.value = "";
   renderAll();
 }
 
@@ -1439,11 +3252,11 @@ function addBrushedGroupFromSketch() {
 }
 
 function initializeSketchControls() {
-  [els.sketchX, els.sketchY].forEach((select) => {
+  [els.sketchX, els.sketchY].filter(Boolean).forEach((select) => {
     select.innerHTML = sketchAxes.map((axis) => `<option value="${axis.key}">${axis.label}</option>`).join("");
   });
-  els.sketchX.value = state.sketchX;
-  els.sketchY.value = state.sketchY;
+  if (els.sketchX) els.sketchX.value = state.sketchX;
+  if (els.sketchY) els.sketchY.value = state.sketchY;
 }
 
 async function boot() {
@@ -1453,7 +3266,10 @@ async function boot() {
   state.models = prepareModels(state.experiment.models);
   buildCountryOptions(state.models);
   state.activeModelId = state.models[0]?.id;
-  state.groups = [{ id: "all", name: "Average", color: colors.avg, gender: "any", countries: [], ageMin: null, ageMax: null }];
+  state.selectedIteration = null;
+  state.selectedArtistKeys.clear();
+  resetArtistGroups();
+  resetUserGroups();
   initializeSketchControls();
   updateRangeLabels();
   updateBrushCount();
@@ -1464,6 +3280,8 @@ async function boot() {
 
 els.modelView.addEventListener("change", () => {
   state.activeModelId = els.modelView.value;
+  if (!activeModel().runIds.includes(state.selectedIteration)) state.selectedIteration = null;
+  state.selectedArtistKeys.clear();
   state.selectedUser = null;
   renderAll();
 });
@@ -1474,8 +3292,12 @@ els.dataset.addEventListener("change", async () => {
   state.models = prepareModels(state.experiment.models);
   buildCountryOptions(state.models);
   state.activeModelId = state.models[0]?.id;
+  state.selectedIteration = null;
+  state.selectedArtistKeys.clear();
   state.compare = false;
   state.selectedUser = null;
+  resetArtistGroups();
+  resetUserGroups();
   els.apiStatus.textContent = state.experiment.source === "api" ? "api connected" : "sample data";
   renderAll();
 });
@@ -1485,22 +3307,78 @@ els.compare.addEventListener("click", () => {
   renderAll();
 });
 
+els.closeRunControl?.addEventListener("click", () => {
+  state.runControlOpen = false;
+  renderAll();
+});
+
+els.tourStart?.addEventListener("click", () => openTour(0));
+els.tourClose?.addEventListener("click", closeTour);
+els.tourOverlay?.querySelector(".tour-dim")?.addEventListener("click", closeTour);
+els.tourBack?.addEventListener("click", () => {
+  state.tourStep -= 1;
+  renderTour();
+});
+els.tourNext?.addEventListener("click", () => {
+  if (state.tourStep >= tourSteps.length - 1) {
+    closeTour();
+    return;
+  }
+  state.tourStep += 1;
+  renderTour();
+});
+window.addEventListener("resize", () => renderTour());
+window.addEventListener("keydown", (event) => {
+  if (!state.tourOpen || event.key !== "Escape") return;
+  closeTour();
+});
+
 els.addGroup.addEventListener("click", addGroupFromControls);
-els.addBrushedGroup.addEventListener("click", addBrushedGroupFromSketch);
+els.addUserGroup?.addEventListener("click", addUserGroupFromControls);
+els.addBrushedGroup?.addEventListener("click", addBrushedGroupFromSketch);
+els.clearArtistSelection?.addEventListener("click", () => {
+  state.selectedArtistKeys.clear();
+  renderAll();
+});
 els.groupCountry.addEventListener("input", renderCountrySuggestions);
-els.sketchX.addEventListener("change", () => {
+els.userGroupCountry?.addEventListener("input", renderUserCountrySuggestions);
+document.querySelector("#atlasGenderToggle")?.addEventListener("click", () => {
+  state.showExtendedArtistGenders = !state.showExtendedArtistGenders;
+  renderArtistRepresentativenessAtlas();
+});
+els.atlasGrouping?.addEventListener("change", () => {
+  state.atlasGrouping = els.atlasGrouping.value;
+  renderArtistRepresentativenessAtlas();
+});
+els.atlasOrder?.addEventListener("change", () => {
+  state.atlasOrder = els.atlasOrder.value;
+  renderArtistRepresentativenessAtlas();
+});
+els.atlasX?.addEventListener("change", () => {
+  state.atlasX = els.atlasX.value;
+  renderArtistRepresentativenessAtlas();
+});
+els.atlasY?.addEventListener("change", () => {
+  state.atlasY = els.atlasY.value;
+  renderArtistRepresentativenessAtlas();
+});
+els.atlasRelativeEncoding?.addEventListener("change", () => {
+  state.atlasRelativeEncoding = els.atlasRelativeEncoding.checked;
+  renderArtistRepresentativenessAtlas();
+});
+els.sketchX?.addEventListener("change", () => {
   state.sketchX = els.sketchX.value;
   state.brushedUserIds.clear();
   updateBrushCount();
   renderUserScatter();
 });
-els.sketchY.addEventListener("change", () => {
+els.sketchY?.addEventListener("change", () => {
   state.sketchY = els.sketchY.value;
   state.brushedUserIds.clear();
   updateBrushCount();
   renderUserScatter();
 });
-els.overlapMode.addEventListener("change", () => {
+els.overlapMode?.addEventListener("change", () => {
   state.overlapMode = els.overlapMode.value;
   renderSetOverlap();
 });
@@ -1536,7 +3414,10 @@ els.runLoop.addEventListener("click", async () => {
     }
     state.models = prepareModels(state.experiment.models);
     state.activeModelId = state.models[state.models.length - 1]?.id || state.activeModelId;
+    state.selectedIteration = null;
+    state.selectedArtistKeys.clear();
     state.compare = state.models.length > 1;
+    state.runControlOpen = false;
     els.apiStatus.textContent = "api connected";
     renderAll();
   } catch (error) {
@@ -1567,6 +3448,13 @@ els.touchBackend.addEventListener("click", async () => {
 window.addEventListener("resize", () => {
   clearTimeout(window.__vistaResize);
   window.__vistaResize = setTimeout(renderAll, 120);
+});
+
+document.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  if (!document.querySelector(".app-shell")?.contains(event.target)) return;
+  if (isInteractiveClickTarget(event.target)) return;
+  clearFocusedArtistGroup();
 });
 
 boot().catch((error) => {
