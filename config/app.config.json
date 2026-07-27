@@ -13,7 +13,8 @@
     "choice_model": "consume_all",
     "config": "recbole_config_default.yaml",
     "n": 2,
-    "artists_to_exclude": null
+    "artists_to_exclude": null,
+    "artists_to_include": null
   },
   "options": {
     "datasets": ["babyLFM5k"],

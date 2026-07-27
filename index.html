@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>VISTA Model Run Studio</title>
+    <title>VAIFAIR Model Run Studio</title>
     <link rel="stylesheet" href="./src/styles.css">
   </head>
   <body>
@@ -12,7 +12,7 @@
         <div class="brand">
           <span class="vista-mark" aria-hidden="true"></span>
           <div>
-            <h1>VISTA</h1>
+            <h1>VAIFAIR</h1>
             <p>Model run studio</p>
           </div>
           <button id="tourStartButton" class="tour-start" type="button" aria-label="Start guided tour">
@@ -27,6 +27,7 @@
         </div>
         <nav id="modelTabs" class="model-tabs" aria-label="Model tabs"></nav>
         <button id="compareButton" class="view-switch compare-top" disabled>Compare models</button>
+        <div id="activeSummary" class="active-summary">Loading configuration.</div>
         <div class="header-metrics visually-hidden" aria-hidden="true">
           <span id="metricUsers">-</span>
           <span id="metricRuns">-</span>
@@ -89,6 +90,12 @@
               <input id="groupCountryInput" type="text" placeholder="Type code or country name, e.g. Spain">
               <div id="countrySuggestions" class="suggestions"></div>
             </label>
+            <label>
+              Artist language
+              <select id="groupLanguageInput">
+                <option value="">Any language</option>
+              </select>
+            </label>
             <div class="control-grid hidden-for-artist">
               <label>
                 Min age
@@ -100,7 +107,7 @@
               </label>
             </div>
             <button id="addGroupButton" class="secondary">Add artist group</button>
-            <div class="selection-status">
+            <div class="selected-artists-status">
               <span id="selectedArtistsStatus">0 selected artists</span>
               <button id="clearArtistSelectionButton" class="tiny-button" type="button">clear</button>
             </div>
@@ -112,7 +119,7 @@
         <section class="main-grid">
           <article class="panel panel-group group-trajectory">
             <div class="panel-title">
-              <span class="title-with-icon"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg>Artist group evolution</span>
+              <span class="title-with-icon"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg>Artist group evolution <span class="atlas-info concept-info" aria-label="Artist evolution explanation"><strong>?</strong><span class="atlas-info-popover">Shows exposure bias over model iterations for artist groups. The y-axis is dynamically scaled so small changes remain visible.</span></span></span>
               <span class="hint">bias over iterations</span>
             </div>
             <div id="trajectoryChart" class="chart xlarge"></div>
@@ -120,7 +127,11 @@
 
           <article class="panel panel-group group-map">
             <div class="panel-title">
-              <span class="title-with-icon"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg>Representativeness atlas</span>
+              <span class="title-with-icon"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg>Intersectional Exposure Matrix <span class="atlas-info concept-info" aria-label="Exposure definition"><strong>?</strong><span class="atlas-info-popover">Exposure is the normalized top-k attention assigned to artists. Each recommendation contributes 1/log2(rank+1); values are summed and divided by the total exposure in the selected iteration.</span></span></span>
+              <label class="title-target-control">Target proportion <select id="targetDistributionSelect">
+                <option value="training" selected>Train</option>
+                <option value="catalog">Catalog</option>
+              </select></label>
               <span class="hint">countries across x, gender down y; neutral bars show catalog, training, exposure</span>
               <button id="atlasGenderToggle" class="tiny-button atlas-toggle" type="button">show more genders</button>
               <span class="atlas-bias-key" aria-label="Bias color scale from under-exposed to over-exposed">
@@ -134,41 +145,39 @@
               </span>
             </div>
             <div class="chart-toolbar atlas-controls">
-              <label>Target Focus <select id="targetDistributionSelect">
-                <option value="training" selected>Train</option>
-                <option value="catalog">Catalog</option>
-              </select></label>
               <label>X <select id="atlasXDimensionSelect">
                 <option value="country" selected>Artist country</option>
                 <option value="region">Region</option>
                 <option value="gender">Artist gender</option>
                 <option value="trainingBand">Training popularity</option>
+                <option value="language">Artist language</option>
               </select></label>
               <label>Y <select id="atlasYDimensionSelect">
                 <option value="gender" selected>Artist gender</option>
                 <option value="region">Region</option>
                 <option value="trainingBand">Training popularity</option>
+                <option value="language">Artist language</option>
               </select></label>
               <label>Group columns <select id="atlasGroupingSelect">
                 <option value="none">No grouping</option>
                 <option value="region" selected>By region</option>
                 <option value="direction">By gap direction</option>
               </select></label>
-              <label>Order countries <select id="atlasOrderSelect">
+              <label>Sort countries by <select id="atlasOrderSelect">
                 <option value="salience">Strongest bias</option>
                 <option value="under">Most under-exposed</option>
                 <option value="over">Most over-exposed</option>
                 <option value="artists">Most artists</option>
                 <option value="name">Country name</option>
               </select></label>
-              <label class="atlas-check"><input id="atlasRelativeEncodingToggle" type="checkbox" checked> group-wise norm <span class="atlas-info" aria-label="Group-wise normalization explanation"><strong>i</strong><span class="atlas-info-popover">Proportional gap = (recommendation exposure share - selected target share) / selected target share. Positive values mean the group receives more recommendation exposure than expected from the Train or Catalog baseline; negative values mean under-exposure. The three mini-bars are scaled inside each cell.</span></span></label>
+              <label class="atlas-check"><input id="atlasRelativeEncodingToggle" type="checkbox" checked> group-wise norm <span class="atlas-info" aria-label="Group-wise normalization explanation"><strong>i</strong><span class="atlas-info-popover">Proportional gap:<br>(recommendation exposure - target proportion) / target proportion.<br><br>Positive values indicate over-exposure; negative values indicate under-exposure. Mini-bars are scaled within each cell.</span></span></label>
             </div>
             <div id="groupLens" class="chart short"></div>
           </article>
 
           <article class="panel panel-provider provider-overview">
             <div class="panel-title">
-              <span class="title-with-icon"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg>Artist exposure field</span>
+              <span class="title-with-icon"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg>Artist Exposure Graph <span class="atlas-info concept-info" aria-label="Artist exposure graph explanation"><strong>?</strong><span class="atlas-info-popover">Positions artists by training popularity and normalized recommendation exposure. Right-click artist marks to add them to intervention include/exclude lists.</span></span></span>
               <span class="hint">popularity baseline versus recommendation exposure</span>
               <span class="card-size-key"><span></span><span></span>size = exposure</span>
             </div>
@@ -257,7 +266,7 @@
           <section class="user-grid">
             <article class="panel user-artist-bars">
               <div class="panel-title">
-                <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>Artist x user exposure matrix</span>
+                <span class="title-with-icon"><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>Intersectional Exposure Matrix <span class="atlas-info concept-info" aria-label="User artist matrix explanation"><strong>?</strong><span class="atlas-info-popover">Compares artist groups with user groups. Color identifies artist groups, pattern identifies user cohorts, and mark size encodes exposure.</span></span></span>
                 <span class="hint">artist color, user pattern; point size uses log exposure</span>
                 <span class="card-size-key"><span></span><span></span>log size = exposure</span>
               </div>
@@ -266,7 +275,7 @@
 
             <article class="panel user-artist-outcome">
               <div class="panel-title">
-                <span class="title-with-icon"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>Exposure and outcome</span>
+              <span class="title-with-icon title-with-two-icons"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>User Popularity Matrix <span class="atlas-info concept-info" aria-label="User popularity matrix explanation"><strong>?</strong><span class="atlas-info-popover">Places user cohorts by popularity bias and recommendation outcome for the currently focused artist group. Pattern identifies the user cohort; color remains tied to the artist group.</span></span></span>
                 <span class="hint">depends on selected artist group and user cohort</span>
                 <span class="card-size-key"><span></span><span></span>size = exposure</span>
               </div>
@@ -275,7 +284,7 @@
 
             <article class="panel user-artist-evolution">
               <div class="panel-title">
-                <span class="title-with-icon"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>User exposure evolution</span>
+              <span class="title-with-icon title-with-two-icons"><svg class="panel-icon artist-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18v-13h10v13"/><path d="M9 9h10"/><path d="M3 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg><svg class="panel-icon user-group-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.6"/><path d="M3.8 19c.7-3.1 2.6-5 5.2-5s4.5 1.9 5.2 5"/><path d="M12.8 18.7c.6-2.3 2-3.7 4-3.7c1.9 0 3.3 1.3 3.8 3.7"/></svg>Exposure Evolution per User Group <span class="atlas-info concept-info" aria-label="User evolution explanation"><strong>?</strong><span class="atlas-info-popover">Tracks exposure bias for user cohorts conditioned on the active artist group. Clicking an iteration updates all linked views to the same model state.</span></span></span>
                 <span class="hint">depends on selected artist group and user cohort</span>
                 <span class="card-size-key"><span></span><span></span>size = exposure</span>
               </div>
@@ -315,6 +324,7 @@
           </div>
           <label>
             Choice model
+            <span class="atlas-info concept-info" aria-label="Choice model explanation"><strong>?</strong><span class="atlas-info-popover">consume_all keeps all accepted recommendations. random is documented as stochastic acceptance; the exact probability model should be confirmed by the backend configuration before reporting results.</span></span>
             <select id="choiceModelSelect">
               <option value="consume_all">consume_all</option>
               <option value="random">random</option>
@@ -330,6 +340,8 @@
             Exclude artists
             <input id="artistsExcludeInput" type="text" placeholder="optional, comma-separated">
           </label>
+          <div id="artistsExcludeChips" class="artist-token-list"></div>
+          <button id="clearExcludedArtistsButton" class="secondary compact-clear-button" type="button">Clear exclude</button>
           <div class="run-divider"></div>
           <label>
             Intervention label
@@ -362,7 +374,12 @@
               <strong id="popularityWeightValue">25</strong>
             </div>
           </label>
-          <button id="runLoopButton" class="primary">Create model run</button>
+          <button id="runLoopButton" class="primary run-primary-centered">Create model run</button>
+          <div class="config-action-row">
+            <button id="exportConfigButton" class="secondary" type="button">Export config</button>
+            <label class="secondary import-config-button" for="importConfigInput">Import config</label>
+            <input id="importConfigInput" class="visually-hidden" type="file" accept=".json">
+          </div>
           <div id="backendDiagnostic" class="backend-diagnostic" aria-live="polite"></div>
           <div id="modelRunList" class="model-run-list"></div>
         </section>
@@ -393,6 +410,7 @@
       </section>
     </div>
     <div id="tooltip" class="tooltip"></div>
+    <div id="artistContextMenu" class="artist-context-menu" aria-hidden="true"></div>
     <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
     <script src="./src/api.js"></script>
     <script src="./src/app.js"></script>

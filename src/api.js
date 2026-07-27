@@ -14,7 +14,8 @@
       choice_model: "consume_all",
       config: "recbole_config_default.yaml",
       n: 2,
-      artists_to_exclude: null
+      artists_to_exclude: null,
+      artists_to_include: null
     },
     options: {
       datasets: ["babyLFM5k"],
@@ -71,6 +72,7 @@
     } catch (error) {
       runtimeConfig = fallbackConfig;
     }
+    window.VAIFAIR_CONFIG = runtimeConfig;
     window.VISTA_CONFIG = runtimeConfig;
     return runtimeConfig;
   }
@@ -119,11 +121,12 @@
     const dataset = runtimeConfig.sampleDataset || runtimeConfig.defaults.dataset || "babyLFM5k";
     const root = `./data/${dataset}`;
     if (dataset === "babyLFM5k") {
-      const [demographics, tracks, userStatistics, artistExposures, userCountryTrainProportions, userGenderTrainProportions, params] = await Promise.all([
+      const [demographics, tracks, userStatistics, artistExposures, artistLanguageMatching, userCountryTrainProportions, userGenderTrainProportions, params] = await Promise.all([
         fetchRows(`${root}/demographics.tsv`, ["country", "age", "gender", "user_id"]),
         fetchRows(`${root}/tracks.tsv`, ["track_id", "artist", "title", "country", "gender"]),
         fetchDelimited(`${root}/user_statistics.csv`),
         fetchDelimited(`${root}/artist_exposures.csv`),
+        fetchDelimited(`${root}/artist_language_matching.csv`).catch(() => []),
         fetchDelimited(`${root}/user_country_train_proportions.csv`),
         fetchDelimited(`${root}/user_gender_train_proportions.csv`),
         fetch(`${root}/params.json`).then((response) => response.ok ? response.json() : {})
@@ -155,6 +158,7 @@
           tracks,
           userStatistics,
           artistExposures,
+          artistLanguageMatching,
           userCountryTrainProportions,
           userGenderTrainProportions,
           runs
@@ -263,6 +267,8 @@
       config: payload.config || runtimeConfig.defaults.config,
       artists_to_exclude: payload.artists_to_exclude ?? runtimeConfig.defaults.artists_to_exclude
     };
+    const includeArtists = payload.artists_to_include ?? runtimeConfig.defaults.artists_to_include;
+    if (Array.isArray(includeArtists) && includeArtists.length) request.artists_to_include = includeArtists;
     const url = endpointUrl("runLoop");
     let response;
     try {

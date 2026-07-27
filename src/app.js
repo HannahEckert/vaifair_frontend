@@ -18,6 +18,7 @@ const state = {
   sketchY: "drift",
   overlapMode: "artist",
   hoverGroupId: null,
+  hoverUserGroupId: null,
   hoverProviderLabel: null,
   showExtendedArtistGenders: false,
   atlasOrder: "salience",
@@ -29,7 +30,8 @@ const state = {
   tourOpen: false,
   tourStep: 0,
   pendingRunCounter: 0,
-  runControlAnchor: null
+  runControlAnchor: null,
+  excludedArtists: []
 };
 
 const palette = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#785EF0"];
@@ -74,8 +76,13 @@ const els = {
   choiceModel: document.querySelector("#choiceModelSelect"),
   configFile: document.querySelector("#configFileSelect"),
   artistsExclude: document.querySelector("#artistsExcludeInput"),
+  artistsExcludeChips: document.querySelector("#artistsExcludeChips"),
+  clearExcludedArtists: document.querySelector("#clearExcludedArtistsButton"),
+  exportConfig: document.querySelector("#exportConfigButton"),
+  importConfig: document.querySelector("#importConfigInput"),
   runLoop: document.querySelector("#runLoopButton"),
   backendDiagnostic: document.querySelector("#backendDiagnostic"),
+  activeSummary: document.querySelector("#activeSummary"),
   compare: document.querySelector("#compareButton"),
   groupName: document.querySelector("#groupNameInput"),
   groupGender: document.querySelector("#groupGenderSelect"),
@@ -131,10 +138,16 @@ const els = {
   tourBack: document.querySelector("#tourBackButton"),
   tourNext: document.querySelector("#tourNextButton"),
   tourClose: document.querySelector("#tourCloseButton"),
-  tooltip: document.querySelector("#tooltip")
+  tooltip: document.querySelector("#tooltip"),
+  artistContextMenu: document.querySelector("#artistContextMenu")
 };
 
 const tourSteps = [
+  {
+    selector: ".brand",
+    title: "VAIFAIR overview",
+    body: "VAIFAIR supports visual analysis of artist representativeness in babyLFM5k recommender experiments. It compares recommendation exposure with catalog or training target proportions, then links artist-side bias to user-cohort effects."
+  },
   {
     selector: ".model-tabs",
     title: "Model state and focus",
@@ -248,8 +261,17 @@ function l1(a, b) {
 function showTip(event, html) {
   els.tooltip.innerHTML = html;
   els.tooltip.style.opacity = 1;
-  els.tooltip.style.left = `${event.clientX + 14}px`;
-  els.tooltip.style.top = `${event.clientY + 14}px`;
+  els.tooltip.style.left = "0px";
+  els.tooltip.style.top = "0px";
+  const pad = 12;
+  const rect = els.tooltip.getBoundingClientRect();
+  let left = event.clientX + 14;
+  let top = event.clientY + 14;
+  if (left + rect.width > window.innerWidth - pad) left = event.clientX - rect.width - 14;
+  if (top + rect.height > window.innerHeight - pad) top = event.clientY - rect.height - 14;
+  if (top + rect.height > window.innerHeight - pad) top = window.innerHeight - rect.height - pad;
+  els.tooltip.style.left = `${Math.max(pad, left)}px`;
+  els.tooltip.style.top = `${Math.max(pad, top)}px`;
 }
 
 function hideTip() {
@@ -288,6 +310,9 @@ async function checkBackendReady() {
 function chartFrame(selector, margin = { top: 20, right: 24, bottom: 34, left: 48 }) {
   const node = document.querySelector(selector);
   node.innerHTML = "";
+  node.classList.remove("viz-fade");
+  void node.offsetWidth;
+  node.classList.add("viz-fade");
   const width = node.clientWidth || 640;
   const height = node.clientHeight || 300;
   const svg = d3.select(node).append("svg").attr("viewBox", [0, 0, width, height]).attr("width", width).attr("height", height);
@@ -305,6 +330,9 @@ function chartFrame(selector, margin = { top: 20, right: 24, bottom: 34, left: 4
 function squareChartFrame(selector, margin = { top: 20, right: 24, bottom: 34, left: 48 }) {
   const node = document.querySelector(selector);
   node.innerHTML = "";
+  node.classList.remove("viz-fade");
+  void node.offsetWidth;
+  node.classList.add("viz-fade");
   const width = node.clientWidth || 320;
   const height = node.clientHeight || 320;
   const size = Math.max(120, Math.min(width, height));
@@ -350,6 +378,13 @@ function buildCountryOptions(models) {
     name: countryNames[code] || code,
     search: `${code} ${countryNames[code] || ""}`.toUpperCase()
   }));
+}
+
+function buildArtistLanguageOptions(models) {
+  if (!els.groupLanguage) return;
+  const languages = [...new Set(models.flatMap((model) => (model.artists || []).map((artist) => artist.language).filter(Boolean)))]
+    .sort(d3.ascending);
+  els.groupLanguage.innerHTML = `<option value="">Any language</option>${languages.map((language) => `<option value="${language}">${language}</option>`).join("")}`;
 }
 
 function parseCountries(raw) {
@@ -441,12 +476,122 @@ function applyRuntimeConfig(config) {
   fillSelect(els.choiceModel, config.options.choice_models || [config.defaults.choice_model], config.defaults.choice_model);
   fillSelect(els.configFile, config.options.configs || [config.defaults.config], config.defaults.config);
   els.runs.value = config.defaults.n ?? 2;
-  els.artistsExclude.value = Array.isArray(config.defaults.artists_to_exclude) ? config.defaults.artists_to_exclude.join(", ") : "";
+  state.excludedArtists = Array.isArray(config.defaults.artists_to_exclude) ? [...config.defaults.artists_to_exclude] : [];
+  syncArtistRunLists();
 }
 
 function parseArtistsToExclude(raw) {
   const values = raw.split(",").map((value) => value.trim()).filter(Boolean);
   return values.length ? values : null;
+}
+
+function parseArtistList(raw) {
+  return [...new Set(String(raw || "").split(/[\n,;]/).map((value) => value.trim()).filter(Boolean))];
+}
+
+function syncArtistRunLists() {
+  if (els.artistsExclude) els.artistsExclude.value = state.excludedArtists.join(", ");
+  renderArtistTokens(els.artistsExcludeChips, state.excludedArtists, "exclude");
+}
+
+function renderArtistTokens(container, artists, kind) {
+  if (!container) return;
+  container.innerHTML = artists.slice(0, 18).map((artist) => `
+    <span class="artist-token" title="${artist}">${artist.length > 18 ? `${artist.slice(0, 17)}.` : artist}<button type="button" data-remove-${kind}="${artist}" aria-label="Remove ${artist}">x</button></span>
+  `).join("") + (artists.length > 18 ? `<span class="artist-token">+${artists.length - 18}</span>` : "");
+  container.querySelectorAll(`[data-remove-${kind}]`).forEach((button) => {
+    button.addEventListener("click", () => {
+      const target = button.dataset[`remove${kind[0].toUpperCase()}${kind.slice(1)}`];
+      state.excludedArtists = state.excludedArtists.filter((artist) => artist !== target);
+      syncArtistRunLists();
+    });
+  });
+}
+
+function addArtistsToRunList(artists, kind = "exclude") {
+  state.excludedArtists = [...new Set([...state.excludedArtists, ...artists.filter(Boolean)])];
+  syncArtistRunLists();
+  state.runControlOpen = true;
+  renderAll();
+}
+
+function closeArtistContextMenu() {
+  if (!els.artistContextMenu) return;
+  els.artistContextMenu.classList.remove("is-open");
+  els.artistContextMenu.setAttribute("aria-hidden", "true");
+}
+
+function openArtistContextMenu(event, artists) {
+  if (!els.artistContextMenu) return;
+  const list = [...new Set(artists.filter(Boolean))];
+  if (!list.length) return;
+  const label = list.length === 1 ? list[0] : `${list.length} artists`;
+  els.artistContextMenu.innerHTML = `
+    <button type="button" data-context-action="exclude">Exclude ${label}</button>
+  `;
+  els.artistContextMenu.style.left = `${Math.min(window.innerWidth - 170, event.clientX)}px`;
+  els.artistContextMenu.style.top = `${Math.min(window.innerHeight - 80, event.clientY)}px`;
+  els.artistContextMenu.classList.add("is-open");
+  els.artistContextMenu.setAttribute("aria-hidden", "false");
+  els.artistContextMenu.querySelectorAll("[data-context-action]").forEach((button) => {
+    button.addEventListener("click", () => {
+      addArtistsToRunList(list, button.dataset.contextAction);
+      closeArtistContextMenu();
+    });
+  });
+}
+
+function currentRunRequest() {
+  return {
+    n: Number(els.runs.value),
+    dataset: els.dataset.value,
+    model: els.model.value,
+    choice_model: els.choiceModel.value,
+    config: els.configFile.value,
+    artists_to_exclude: state.excludedArtists.length ? state.excludedArtists : null,
+    intervention: {
+      label: els.interventionName.value,
+      provider_exposure_weight: Number(els.exposureWeight.value),
+      accuracy_preservation: Number(els.accuracyWeight.value),
+      popularity_dampening: Number(els.popularityWeight.value)
+    }
+  };
+}
+
+function exportRunConfig() {
+  downloadTextFile(JSON.stringify({
+    exportedAt: new Date().toISOString(),
+    activeModelId: state.activeModelId,
+    focusGroupId: state.focusGroupId,
+    focusUserGroupId: state.focusUserGroupId,
+    selectedIteration: latestIteration(activeModel()),
+    artistGroups: state.groups,
+    userGroups: state.userGroups,
+    runRequest: currentRunRequest()
+  }, null, 2), "vaifair-run-config.json", "application/json");
+}
+
+async function importRunConfig(file) {
+  if (!file) return;
+  const config = JSON.parse(await file.text());
+  const request = config.runRequest || config;
+  if (request.n != null) els.runs.value = request.n;
+  if (request.dataset && [...els.dataset.options].some((option) => option.value === request.dataset)) els.dataset.value = request.dataset;
+  if (request.model && [...els.model.options].some((option) => option.value === request.model)) els.model.value = request.model;
+  if (request.choice_model && [...els.choiceModel.options].some((option) => option.value === request.choice_model)) els.choiceModel.value = request.choice_model;
+  if (request.config && [...els.configFile.options].some((option) => option.value === request.config)) els.configFile.value = request.config;
+  state.excludedArtists = Array.isArray(request.artists_to_exclude) ? request.artists_to_exclude : [];
+  if (request.intervention?.label) els.interventionName.value = request.intervention.label;
+  if (request.intervention?.provider_exposure_weight != null) els.exposureWeight.value = request.intervention.provider_exposure_weight;
+  if (request.intervention?.accuracy_preservation != null) els.accuracyWeight.value = request.intervention.accuracy_preservation;
+  if (request.intervention?.popularity_dampening != null) els.popularityWeight.value = request.intervention.popularity_dampening;
+  if (Array.isArray(config.artistGroups)) state.groups = config.artistGroups;
+  if (Array.isArray(config.userGroups)) state.userGroups = config.userGroups;
+  state.focusGroupId = config.focusGroupId || state.focusGroupId;
+  state.focusUserGroupId = config.focusUserGroupId || state.focusUserGroupId;
+  updateRangeLabels();
+  syncArtistRunLists();
+  renderAll();
 }
 
 function genderCode(value) {
@@ -513,6 +658,12 @@ const atlasDimensions = {
     value: (artist) => popularityBand(artist.trainingPopularity),
     format: (value) => value,
     order: bandOrder
+  },
+  language: {
+    label: "artist language",
+    value: (artist) => String(artist.language || "unknown").toLowerCase(),
+    format: (value) => value || "unknown",
+    order: d3.ascending
   }
 };
 
@@ -598,6 +749,8 @@ function canCreateAtlasGroup(cell) {
 function prepareAggregatedModel(rawModel) {
   const trackRows = rawArray(rawModel.tracks || rawModel.items).map(normalizeTrackRow);
   const tracks = new Map(trackRows.map((track) => [track.track_id, track]));
+  const artistLanguages = new Map(rawArray(rawModel.artistLanguageMatching || rawModel.artist_language_matching)
+    .map((row) => [row.artist || "unknown artist", String(row.language || row.lang || "").trim().toLowerCase()]));
   const artistExposureStats = new Map(rawArray(rawModel.artistExposures || rawModel.artist_exposures)
     .map((row) => [row.artist || "unknown artist", row]));
   const artistCatalog = new Map();
@@ -608,6 +761,7 @@ function prepareAggregatedModel(rawModel) {
         artist: track.artist,
         country: String(exposureRow.country || track.country || "unknown").toUpperCase(),
         gender: exposureRow.gender || track.gender || "unknown",
+        language: artistLanguages.get(track.artist) || "",
         trackIds: new Set(),
         catalogTracks: 0,
         trainingCount: 0,
@@ -624,6 +778,7 @@ function prepareAggregatedModel(rawModel) {
         artist: artistName,
         country: String(row.country || "unknown").toUpperCase(),
         gender: row.gender || "unknown",
+        language: artistLanguages.get(artistName) || "",
         trackIds: new Set([`artist:${artistName}`]),
         catalogTracks: 1,
         trainingCount: 0,
@@ -809,6 +964,7 @@ function prepareModel(rawModel) {
         artist: key,
         country: track.country,
         gender: track.gender,
+        language: track.language || track.lang || "",
         trackIds: new Set(),
         catalogTracks: 0,
         trainingCount: 0,
@@ -1036,6 +1192,7 @@ function updateSelectedArtistsStatus() {
   if (!els.selectedArtistsStatus) return;
   const count = state.selectedArtistKeys.size;
   els.selectedArtistsStatus.textContent = `${d3.format(",")(count)} selected artist${count === 1 ? "" : "s"}`;
+  if (els.clearArtistSelection) els.clearArtistSelection.hidden = count === 0;
 }
 
 function setSelectedArtists(artists, append = false) {
@@ -1261,9 +1418,11 @@ function linkedOpacity(element) {
   const hasGroupIds = element.hasAttribute("data-group-ids");
   const groupIds = element.dataset.groupIds ? element.dataset.groupIds.split(",") : [];
   const providerLabel = element.dataset.providerLabel;
+  const userGroupId = element.dataset.userGroupId;
   let opacity = base;
   if (state.hoverGroupId && groupId && groupId !== state.hoverGroupId) opacity = Math.min(opacity, 0.16);
   if (state.hoverGroupId && hasGroupIds && state.hoverGroupId !== "all" && !groupIds.includes(state.hoverGroupId)) opacity = Math.min(opacity, 0.16);
+  if (state.hoverUserGroupId && userGroupId && userGroupId !== state.hoverUserGroupId) opacity = Math.min(opacity, 0.16);
   if (state.hoverProviderLabel && providerLabel && providerLabel !== state.hoverProviderLabel) opacity = Math.min(opacity, 0.16);
   return opacity;
 }
@@ -1286,6 +1445,14 @@ function setHoverProvider(providerLabel) {
 
 function clearHover() {
   state.hoverGroupId = null;
+  state.hoverUserGroupId = null;
+  state.hoverProviderLabel = null;
+  applyLinkedHover();
+}
+
+function setHoverArtistUserPair(artistGroupId, userGroupId) {
+  state.hoverGroupId = artistGroupId;
+  state.hoverUserGroupId = userGroupId;
   state.hoverProviderLabel = null;
   applyLinkedHover();
 }
@@ -1321,6 +1488,7 @@ function isInteractiveClickTarget(target) {
     ".user-outcome-dot",
     ".user-evolution-line",
     ".user-evolution-point",
+    ".artist-context-menu",
     ".user-band",
     ".artist-window-brush .selection",
     ".artist-window-brush .handle",
@@ -1417,7 +1585,7 @@ function modelTabMeta(model) {
   if (!model || !group) return "";
   const iteration = model.runIds.includes(state.selectedIteration) ? state.selectedIteration : latestIteration(model);
   const metric = artistRepresentationMetric(model, group, iteration);
-  return `${biasTickFormat(targetGap(metric))} bias`;
+  return `${biasTickFormat(targetGap(metric))} exposure bias`;
 }
 
 function modelTabGlyph() {
@@ -1493,6 +1661,20 @@ function userArtistRelationMetric(model, userGroup, iteration, artistNames = sel
   };
 }
 
+function userArtistRelationWithBaseline(model, artistGroup, userGroup, iteration) {
+  const artistNames = new Set(artistRowsForGroup(model, artistGroup).map((artist) => artist.artist));
+  const relation = userArtistRelationMetric(model, userGroup, iteration, artistNames);
+  const artistMetric = artistRepresentationMetric(model, artistGroup, iteration);
+  const target = targetShare(artistMetric);
+  return {
+    ...relation,
+    artistGroup,
+    targetShare: target,
+    exposureBias: relation.exposureShare - target,
+    globalExposureBias: targetGap(artistMetric)
+  };
+}
+
 function updateModelControls() {
   els.modelView.innerHTML = "";
   completedModels().forEach((model, index) => {
@@ -1519,6 +1701,7 @@ function updateModelControls() {
         if (!activeModel().runIds.includes(state.selectedIteration)) state.selectedIteration = null;
         state.selectedArtistKeys.clear();
         state.selectedUser = null;
+        state.compare = false;
         state.runControlOpen = false;
         renderAll();
       });
@@ -1548,6 +1731,7 @@ function updateModelControls() {
       if (!activeModel().runIds.includes(state.selectedIteration)) state.selectedIteration = null;
       state.selectedArtistKeys.clear();
       state.selectedUser = null;
+      state.compare = false;
       renderAll();
     });
   });
@@ -1584,6 +1768,11 @@ function renderGroupControls() {
     });
     chip.addEventListener("mouseenter", () => setHoverGroup(chip.dataset.focusGroup));
     chip.addEventListener("mouseleave", clearHover);
+    chip.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      const group = state.groups.find((entry) => entry.id === chip.dataset.focusGroup);
+      openArtistContextMenu(event, artistRowsForGroup(model, group).map((artist) => artist.artist));
+    });
   });
   els.groupList.querySelectorAll("[data-remove-group]").forEach((button) => {
     button.addEventListener("click", (event) => {
@@ -1682,7 +1871,7 @@ function renderUserGroupControls() {
   if (!els.userGroupList) return;
   const model = activeModel();
   els.userGroupList.innerHTML = state.userGroups.map((group) => `
-    <div class="group-chip selectable ${group.id === state.focusUserGroupId ? "is-selected" : ""}" data-focus-user-group="${group.id}">
+    <div class="group-chip selectable ${group.id === state.focusUserGroupId ? "is-selected" : ""}" data-focus-user-group="${group.id}" data-linked="true" data-user-group-id="${group.id}" data-base-opacity="1">
       <span class="swatch user-pattern-swatch pattern-${userPatternKind(group)}"></span>
       <span><strong>${group.name}</strong>${userGroupLabel(group)}</span>
       <span class="member-count">${rowsForUserGroup(model, group).length}</span>
@@ -1694,6 +1883,11 @@ function renderUserGroupControls() {
       state.focusUserGroupId = state.focusUserGroupId === chip.dataset.focusUserGroup ? "all-users" : chip.dataset.focusUserGroup;
       renderAll();
     });
+    chip.addEventListener("mouseenter", () => {
+      state.hoverUserGroupId = chip.dataset.focusUserGroup;
+      applyLinkedHover();
+    });
+    chip.addEventListener("mouseleave", clearHover);
   });
   els.userGroupList.querySelectorAll("[data-remove-user-group]").forEach((button) => {
     button.addEventListener("click", (event) => {
@@ -1714,6 +1908,20 @@ function updateMetrics() {
   document.querySelector("#metricRuns").textContent = d3.format(",")(model.runIds.length);
   document.querySelector("#metricNdcg").textContent = pct(metric.recShare);
   document.querySelector("#metricBias").textContent = d3.format("+.1%")(targetGap(metric));
+}
+
+function updateActiveSummary() {
+  if (!els.activeSummary) return;
+  const model = activeModel();
+  const artistGroup = focusGroup();
+  const userGroup = focusUserGroup();
+  if (!model) {
+    els.activeSummary.textContent = "No model loaded.";
+    return;
+  }
+  const iteration = latestIteration(model);
+  const metric = artistRepresentationMetric(model, artistGroup, iteration);
+  els.activeSummary.textContent = `${model.runName || model.label || model.id} | iter ${iteration} | ${artistGroup.name} (${metric.artists} artists) | ${userGroup.name} | ${biasTickFormat(targetGap(metric))} exposure bias`;
 }
 
 function panelExportName(panel) {
@@ -2169,6 +2377,10 @@ function renderArtistScatter() {
       event.stopPropagation();
       createArtistGroupFromSelection([d], event.shiftKey);
       renderAll();
+    })
+    .on("contextmenu", (event, d) => {
+      event.preventDefault();
+      openArtistContextMenu(event, [d.artist]);
     });
   providerPoints.each(function(d) {
     const radius = exposureRadiusScale(maxExposure, [3, 9])(d.exposure);
@@ -2224,6 +2436,10 @@ function renderArtistScatter() {
       event.stopPropagation();
       createArtistGroupFromSelection([d], event.shiftKey);
       renderAll();
+    })
+    .on("contextmenu", (event, d) => {
+      event.preventDefault();
+      openArtistContextMenu(event, [d.artist]);
     });
   applyLinkedHover();
 }
@@ -2726,7 +2942,13 @@ function renderArtistTrajectory() {
     .attr("r", (d) => d.group.id === state.focusGroupId || state.focusGroupId === "all" ? 4 : 2.6)
     .attr("fill", (d) => strokeForGroup(d.group))
     .attr("stroke", colors.paper)
-    .attr("stroke-width", 1.5);
+    .attr("stroke-width", 1.5)
+    .on("mouseenter", (_, d) => setHoverGroup(d.group.id))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.group.name}</strong><br>iteration ${d.iteration}<br>${d.artists} artists<br>target proportion ${pct(targetShare(d))}<br>recommendation exposure ${pct(d.recShare)}<br>${biasTickFormat(targetGap(d))} exposure bias`))
+    .on("mouseleave", () => {
+      hideTip();
+      clearHover();
+    });
   applyLinkedHover();
 }
 
@@ -3030,6 +3252,10 @@ function renderArtistRepresentativenessAtlas() {
       event.stopPropagation();
       if (canCreateAtlasGroup(d)) addArtistGroupFromCell(d);
     })
+    .on("contextmenu", (event, d) => {
+      event.preventDefault();
+      openArtistContextMenu(event, (d.artistRows || []).map((artist) => artist.artist));
+    })
     .on("mousemove", (event, d) => showTip(event, `<strong>${formatAtlasCellLabel(d)}</strong><br>${d.artists} artists, ${d.exposedArtists || 0} exposed<br>catalog ${pct(d.catalogShare)} / ${d3.format(",")(Math.round(d.catalogTracks))} tracks<br>training ${pct(d.trainingShare)} / ${d3.format(",")(Math.round(d.trainingCount))} interactions<br>recommendation ${pct(d.recShare)} / ${fmt(d.recExposure)} exposure<br>target ${state.targetDistribution}<br>absolute gap ${d3.format("+.1%")(d.gapTarget ?? targetGap(d))}<br>proportional gap ${d3.format("+.0%")(d.proportionalGap || 0)}<br>within-group SD ${d3.format(".2%")(d.gapStd || 0)}<br>artist gap range ${d3.format("+.1%")(d.gapMin || 0)} to ${d3.format("+.1%")(d.gapMax || 0)}${canCreateAtlasGroup(d) ? "<br><small>click to create artist group</small>" : ""}`))
     .on("mouseleave", hideTip);
   nodes.append("rect")
@@ -3218,9 +3444,9 @@ function renderArtistExposureRank() {
 }
 
 function userRelationRows(model, iteration = latestIteration(model)) {
-  const artistNames = selectedArtistNameSet(model);
+  const artistGroup = focusGroup();
   return state.userGroups
-    .map((group) => userArtistRelationMetric(model, group, iteration, artistNames))
+    .map((group) => userArtistRelationWithBaseline(model, artistGroup, group, iteration))
     .filter((row) => row.users > 0);
 }
 
@@ -3232,11 +3458,10 @@ function renderFocusedArtistGroupPrompt(selector) {
 function pairwiseArtistUserRows(model, iteration = latestIteration(model)) {
   const userGroups = state.userGroups.filter((group) => rowsForUserGroup(model, group).length > 0);
   return state.groups.filter((group) => artistRowsForGroup(model, group).length > 0).flatMap((artistGroup) => {
-    const artistNames = new Set(artistRowsForGroup(model, artistGroup).map((artist) => artist.artist));
     return userGroups.map((userGroup) => ({
       artistGroup,
       userGroup,
-      ...userArtistRelationMetric(model, userGroup, iteration, artistNames)
+      ...userArtistRelationWithBaseline(model, artistGroup, userGroup, iteration)
     }));
   });
 }
@@ -3281,6 +3506,7 @@ function renderUserArtistExposureBars() {
     .attr("class", "user-artist-cell")
     .attr("data-linked", "true")
     .attr("data-group-id", (d) => d.artistGroup.id)
+    .attr("data-user-group-id", (d) => d.userGroup.id)
     .attr("data-base-opacity", 1)
     .attr("transform", (d) => `translate(${x(d.artistGroup.id) + x.bandwidth() / 2},${y(d.userGroup.id) + y.bandwidth() / 2})`)
     .style("cursor", "pointer")
@@ -3290,7 +3516,7 @@ function renderUserArtistExposureBars() {
       renderAll();
     })
     .on("mouseenter", (_, d) => setHoverGroup(d.artistGroup.id))
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artistGroup.name} x ${d.userGroup.name}</strong><br>${pct(d.exposureShare)} cumulative exposure<br>${d3.format("+.1%")(d.exposureBias)} exposure bias<br>${d3.format(",")(d.affectedUsers)} of ${d3.format(",")(d.users)} users affected`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artistGroup.name} x ${d.userGroup.name}</strong><br>${pct(d.exposureShare)} cumulative exposure<br>target proportion ${pct(d.targetShare)}<br>${biasTickFormat(d.exposureBias)} exposure bias<br>${d3.format(",")(d.affectedUsers)} of ${d3.format(",")(d.users)} users affected`))
     .on("mouseleave", () => {
       hideTip();
       clearHover();
@@ -3351,6 +3577,9 @@ function renderUserArtistOutcomeChart() {
 
   frame.g.selectAll("circle.user-outcome-dot").data(rows).join("circle")
     .attr("class", "user-outcome-dot")
+    .attr("data-linked", "true")
+    .attr("data-user-group-id", (d) => d.group.id)
+    .attr("data-base-opacity", 0.92)
     .attr("cx", (d) => x(d.popularityBias))
     .attr("cy", (d) => y(d.ndcg))
     .attr("r", (d) => r(d.exposureShare))
@@ -3380,14 +3609,14 @@ function renderUserArtistEvolution() {
   const node = document.querySelector("#userArtistEvolutionChart");
   if (!node) return;
   const iterations = currentIterations(model);
-  const artistGroups = state.groups.filter((group) => artistRowsForGroup(model, group).length > 0);
+  const selectedArtistGroup = focusGroup();
+  const artistGroups = artistRowsForGroup(model, selectedArtistGroup).length > 0 ? [selectedArtistGroup] : [];
   const userGroups = state.userGroups.filter((group) => rowsForUserGroup(model, group).length > 0);
   if (!artistGroups.length || !userGroups.length || !iterations.length) {
     node.innerHTML = `<div class="empty-state">No user evolution available.</div>`;
     return;
   }
   const series = artistGroups.flatMap((artistGroup) => {
-    const artistNames = new Set(artistRowsForGroup(model, artistGroup).map((artist) => artist.artist));
     return userGroups.map((userGroup) => ({
       artistGroup,
       userGroup,
@@ -3395,13 +3624,13 @@ function renderUserArtistEvolution() {
       values: iterations.map((iteration) => ({
         artistGroup,
         userGroup,
-        ...userArtistRelationMetric(model, userGroup, iteration, artistNames)
+        ...userArtistRelationWithBaseline(model, artistGroup, userGroup, iteration)
       }))
     }));
   });
-  const frame = chartFrame("#userArtistEvolutionChart", { top: 18, right: 122, bottom: 36, left: 50 });
+  const frame = chartFrame("#userArtistEvolutionChart", { top: 10, right: 34, bottom: 46, left: 58 });
   addUserPatternDefs(frame.svg, userGroups, colors.ink);
-  const x = d3.scalePoint().domain(iterations).range([0, frame.innerWidth]).padding(0.35);
+  const x = d3.scalePoint().domain(iterations).range([0, frame.innerWidth]).padding(0.45);
   const y = d3.scaleLinear()
     .domain(paddedZeroDomain(series.flatMap((s) => s.values).map((d) => d.exposureBias), 0.002))
     .nice()
@@ -3417,10 +3646,10 @@ function renderUserArtistEvolution() {
     .attr("y1", y(0)).attr("y2", y(0))
     .attr("stroke", colors.avgInk)
     .attr("stroke-dasharray", "4 4");
-  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(4).tickFormat(biasTickFormat));
+  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(4).tickSize(0).tickFormat(biasTickFormat));
   frame.g.append("g").attr("class", "axis iteration-axis")
     .attr("transform", `translate(0,${frame.innerHeight})`)
-    .call(d3.axisBottom(x).tickFormat((d) => d));
+    .call(d3.axisBottom(x).tickSize(0).tickFormat((d) => d));
   frame.g.selectAll(".iteration-axis text")
     .style("cursor", "pointer")
     .style("font-weight", (d) => d === latestIteration(model) ? 800 : 700)
@@ -3452,17 +3681,36 @@ function renderUserArtistEvolution() {
 
   frame.g.selectAll("path.user-evolution-line").data(series).join("path")
     .attr("class", "user-evolution-line")
+    .attr("data-linked", "true")
+    .attr("data-group-id", (d) => d.artistGroup.id)
+    .attr("data-user-group-id", (d) => d.userGroup.id)
+    .attr("data-base-opacity", (d) => d.artistGroup.id === state.focusGroupId || d.userGroup.id === state.focusUserGroupId ? 0.9 : 0.42)
     .attr("fill", "none")
     .attr("stroke", (d) => colorForGroup(d.artistGroup))
     .attr("stroke-width", (d) => d.artistGroup.id === state.focusGroupId && d.userGroup.id === state.focusUserGroupId ? 3.1 : 1.6)
     .attr("stroke-opacity", (d) => d.artistGroup.id === state.focusGroupId || d.userGroup.id === state.focusUserGroupId ? 0.9 : 0.42)
     .attr("stroke-dasharray", (d) => userLineDash(d.userGroup))
-    .attr("d", (d) => line(d.values));
+    .attr("pointer-events", "stroke")
+    .style("cursor", "pointer")
+    .attr("d", (d) => line(d.values))
+    .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
+    .on("mousemove", (event, d) => {
+      const last = d.values[d.values.length - 1];
+      showTip(event, `<strong>${d.userGroup.name}</strong><br>Artist group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${last.users} users; target ${pct(last.targetShare)}<br>Latest iteration: ${last.iteration}<br>${biasTickFormat(last.exposureBias)} exposure bias<br>${pct(last.exposureShare)} cumulative exposure`);
+    })
+    .on("mouseleave", () => {
+      hideTip();
+      clearHover();
+    });
 
   const flat = series.flatMap((s) => s.values);
   const pointRadius = exposureRadiusScale(d3.max(flat, (d) => d.exposureShare), [3.2, 6]);
   frame.g.selectAll("circle.user-evolution-point").data(flat).join("circle")
     .attr("class", "user-evolution-point")
+    .attr("data-linked", "true")
+    .attr("data-group-id", (d) => d.artistGroup.id)
+    .attr("data-user-group-id", (d) => d.userGroup.id)
+    .attr("data-base-opacity", 0.82)
     .attr("cx", (d) => x(d.iteration))
     .attr("cy", (d) => y(d.exposureBias))
     .attr("r", (d) => pointRadius(d.exposureShare) + (d.iteration === latestIteration(model) ? 0.8 : 0))
@@ -3476,37 +3724,14 @@ function renderUserArtistEvolution() {
       state.focusUserGroupId = d.userGroup.id;
       renderAll();
     })
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artistGroup.name} x ${d.userGroup.name}</strong><br>iteration ${d.iteration}<br>${d3.format("+.1%")(d.exposureBias)} exposure bias<br>${pct(d.exposureShare)} cumulative exposure`))
-    .on("mouseleave", hideTip);
-
-  frame.g.selectAll("text.user-evolution-label").data(series.filter((d) => d.artistGroup.id === state.focusGroupId || d.userGroup.id === state.focusUserGroupId).slice(0, 10)).join("text")
-    .attr("x", frame.innerWidth + 8)
-    .attr("y", (d) => y(d.values[d.values.length - 1].exposureBias) + 3)
-    .attr("fill", colors.muted)
-    .attr("font-size", 9)
-    .attr("font-weight", 760)
-    .text((d) => `${d.artistGroup.name.slice(0, 7)} / ${d.userGroup.name.slice(0, 7)}`);
-
-  const legend = frame.svg.append("g").attr("transform", `translate(${frame.margin.left},${frame.margin.top - 6})`);
-  const legendItems = series.slice(0, 5);
-  legend.selectAll("g.user-line-legend").data(legendItems).join("g")
-    .attr("transform", (_, i) => `translate(${i * 82},0)`)
-    .each(function(d) {
-      const g = d3.select(this);
-      g.append("line")
-        .attr("x1", 0).attr("x2", 22)
-        .attr("y1", 0).attr("y2", 0)
-        .attr("stroke", colorForGroup(d.artistGroup))
-        .attr("stroke-width", 2)
-        .attr("stroke-dasharray", userLineDash(d.userGroup));
-      g.append("text")
-        .attr("x", 26)
-        .attr("y", 3)
-        .attr("fill", colors.muted)
-        .attr("font-size", 8)
-        .attr("font-weight", 700)
-        .text(`${d.artistGroup.name.slice(0, 5)}/${d.userGroup.name.slice(0, 5)}`);
+    .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.userGroup.name}</strong><br>Artist group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${d.users} users; target ${pct(d.targetShare)}<br>Iteration: ${d.iteration}<br>${biasTickFormat(d.exposureBias)} exposure bias<br>${pct(d.exposureShare)} cumulative exposure`))
+    .on("mouseleave", () => {
+      hideTip();
+      clearHover();
     });
+
+  applyLinkedHover();
 }
 
 function addArtistGroupFromCell(cell) {
@@ -3639,6 +3864,7 @@ function renderAll() {
   renderUserGroupControls();
   updateSelectedArtistsStatus();
   updateMetrics();
+  updateActiveSummary();
   renderArtistRepresentativenessAtlas();
   renderArtistTrajectory();
   renderArtistScatter();
@@ -3750,6 +3976,7 @@ async function boot() {
   state.experiment = await VistaApi.loadExperiment(els.dataset.value);
   state.models = prepareModels(state.experiment.models);
   buildCountryOptions(state.models);
+  buildArtistLanguageOptions(state.models);
   state.activeModelId = state.models[0]?.id;
   state.selectedIteration = null;
   state.selectedArtistKeys.clear();
@@ -3776,6 +4003,7 @@ els.dataset.addEventListener("change", async () => {
   state.experiment = await VistaApi.loadExperiment(els.dataset.value);
   state.models = prepareModels(state.experiment.models);
   buildCountryOptions(state.models);
+  buildArtistLanguageOptions(state.models);
   state.activeModelId = state.models[0]?.id;
   state.selectedIteration = null;
   state.selectedArtistKeys.clear();
@@ -3814,6 +4042,7 @@ els.tourNext?.addEventListener("click", () => {
 });
 window.addEventListener("resize", () => renderTour());
 window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeArtistContextMenu();
   if (!state.tourOpen || event.key !== "Escape") return;
   closeTour();
 });
@@ -3825,6 +4054,16 @@ els.clearArtistSelection?.addEventListener("click", () => {
   state.selectedArtistKeys.clear();
   renderAll();
 });
+els.artistsExclude?.addEventListener("change", () => {
+  state.excludedArtists = parseArtistList(els.artistsExclude.value);
+  syncArtistRunLists();
+});
+els.clearExcludedArtists?.addEventListener("click", () => {
+  state.excludedArtists = [];
+  syncArtistRunLists();
+});
+els.exportConfig?.addEventListener("click", exportRunConfig);
+els.importConfig?.addEventListener("change", () => importRunConfig(els.importConfig.files?.[0]));
 els.groupCountry.addEventListener("input", renderCountrySuggestions);
 els.userGroupCountry?.addEventListener("input", renderUserCountrySuggestions);
 document.querySelector("#atlasGenderToggle")?.addEventListener("click", () => {
@@ -3883,14 +4122,9 @@ els.runLoop.addEventListener("click", async () => {
   els.runLoop.disabled = true;
   els.runLoop.textContent = "Running...";
   setApiStatus("run queued");
-  const request = {
-    n: num(els.runs.value, 1),
-    dataset: els.dataset.value,
-    model: els.model.value,
-    choice_model: els.choiceModel.value,
-    config: els.configFile.value,
-    artists_to_exclude: parseArtistsToExclude(els.artistsExclude.value)
-  };
+  state.excludedArtists = parseArtistList(els.artistsExclude.value);
+  syncArtistRunLists();
+  const request = currentRunRequest();
   const pendingId = createPendingModelTab(request);
   try {
     const payload = await VistaApi.runLoop(request, {
@@ -3910,10 +4144,11 @@ els.runLoop.addEventListener("click", async () => {
       state.experiment = await VistaApi.loadExperiment(els.dataset.value);
     }
     state.models = prepareModels(state.experiment.models);
+    buildArtistLanguageOptions(state.models);
     state.activeModelId = state.models[state.models.length - 1]?.id || state.activeModelId;
     state.selectedIteration = null;
     state.selectedArtistKeys.clear();
-    state.compare = state.models.length > 1;
+    state.compare = false;
     state.runControlOpen = false;
     setApiStatus("backend ready", "ready");
     renderAll();
@@ -3935,6 +4170,7 @@ window.addEventListener("resize", () => {
 
 document.addEventListener("click", (event) => {
   if (!(event.target instanceof Element)) return;
+  if (!event.target.closest(".artist-context-menu")) closeArtistContextMenu();
   if (!document.querySelector(".app-shell")?.contains(event.target)) return;
   if (isInteractiveClickTarget(event.target)) return;
   clearFocusedArtistGroup();

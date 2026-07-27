@@ -2,7 +2,7 @@
   color-scheme: light;
   --artist-band-height: clamp(490px, 55vh, 610px);
   --builder-panel-width: clamp(330px, 21vw, 420px);
-  --evolution-column-width: clamp(360px, 24vw, 470px);
+  --evolution-column-width: 30%;
   --bg: #d9ded7;
   --panel: #ffffff;
   --ink: #1f2528;
@@ -53,11 +53,28 @@ select {
 
 .topbar {
   display: grid;
-  grid-template-columns: var(--builder-panel-width) minmax(0, 1fr) auto auto;
+  grid-template-columns: var(--builder-panel-width) minmax(0, 1fr) auto minmax(180px, 260px);
   align-items: end;
   column-gap: 0;
   min-height: 43px;
   padding: 0 2px;
+}
+
+.active-summary {
+  align-self: center;
+  min-width: 0;
+  max-width: 260px;
+  padding: 4px 7px;
+  border: 1px solid rgba(31, 37, 40, 0.12);
+  border-radius: 6px;
+  background: rgba(251, 252, 250, 0.58);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 720;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .model-tabs {
@@ -576,7 +593,7 @@ small {
   position: relative;
   z-index: 1;
   height: 100%;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .artist-band-panel {
@@ -612,6 +629,7 @@ small {
 .group-panel > label,
 .group-panel > .control-grid,
 .group-panel > .selection-status,
+.group-panel > .selected-artists-status,
 .group-panel > .group-list {
   grid-column: 1 / -1;
 }
@@ -630,7 +648,7 @@ small {
 .run-panel {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: auto auto auto auto auto auto auto auto auto auto auto auto minmax(74px, 1fr);
+  grid-auto-rows: auto;
   gap: 6px 9px;
   min-height: 0;
   align-content: start;
@@ -796,6 +814,24 @@ small {
   margin-left: auto;
 }
 
+.title-target-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 760;
+  white-space: nowrap;
+}
+
+.title-target-control select {
+  min-height: 19px;
+  padding: 1px 18px 1px 6px;
+  border-radius: 5px;
+  font-size: 9px;
+}
+
 .panel-expand,
 .panel-download {
   position: relative;
@@ -838,6 +874,14 @@ small {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+.title-with-two-icons {
+  gap: 3px;
+}
+
+.title-with-two-icons svg + svg {
+  margin-left: -1px;
 }
 
 .panel-icon {
@@ -1113,7 +1157,7 @@ input[type="range"] {
 }
 
 .atlas-controls {
-  grid-template-columns: minmax(116px, 150px) minmax(116px, 150px) minmax(106px, 140px) minmax(116px, 154px) auto minmax(250px, 1fr);
+  grid-template-columns: minmax(116px, 150px) minmax(106px, 140px) minmax(116px, 154px) auto minmax(220px, 1fr);
   justify-content: start;
   max-width: none;
   margin-bottom: 0;
@@ -1242,6 +1286,71 @@ input[type="range"] {
   color: var(--muted);
   font-size: 9px;
   font-weight: 720;
+}
+
+.selected-artists-status {
+  display: inline-flex;
+  align-items: center;
+  justify-self: center;
+  gap: 5px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 720;
+  line-height: 1;
+}
+
+.selected-artists-status .tiny-button {
+  height: 14px;
+  padding: 0 5px;
+  font-size: 8px;
+  line-height: 1;
+}
+
+.compact-clear-button {
+  justify-self: center;
+  width: auto;
+  min-height: 20px;
+  padding: 2px 9px;
+  border-color: rgba(31, 37, 40, 0.18);
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.config-action-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.import-config-button {
+  display: grid;
+  place-items: center;
+  min-height: 27px;
+  margin: 0;
+  cursor: pointer;
+  text-align: center;
+}
+
+#exportConfigButton,
+.import-config-button {
+  min-height: 22px;
+  border-color: rgba(31, 37, 40, 0.18);
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.run-primary-centered {
+  justify-self: center;
+  width: min(230px, 84%);
 }
 
 .swatch {
@@ -1411,6 +1520,12 @@ input[type="range"] {
   width: 15px;
   height: 15px;
   flex: 0 0 auto;
+  z-index: 20;
+}
+
+.concept-info {
+  margin-left: 3px;
+  vertical-align: middle;
 }
 
 .atlas-info strong {
@@ -1429,9 +1544,9 @@ input[type="range"] {
   position: absolute;
   right: 0;
   top: calc(100% + 6px);
-  z-index: 12;
+  z-index: 200;
   display: block;
-  width: min(360px, 70vw);
+  width: min(260px, calc(100vw - 32px));
   padding: 8px 10px;
   border: 1px solid rgba(31, 37, 40, 0.16);
   border-radius: 6px;
@@ -1441,6 +1556,8 @@ input[type="range"] {
   font-size: 10px;
   font-weight: 520;
   line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
   opacity: 0;
   transform: translateY(-3px);
   pointer-events: none;
@@ -1451,6 +1568,69 @@ input[type="range"] {
 .atlas-info:focus-within .atlas-info-popover {
   opacity: 1;
   transform: translateY(0);
+}
+
+.panel-title .atlas-info-popover {
+  left: 0;
+  right: auto;
+}
+
+.atlas-check .atlas-info-popover {
+  left: auto;
+  right: 0;
+}
+
+.artist-token-list {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 0;
+}
+
+.artist-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 5px;
+  border: 1px solid rgba(31, 37, 40, 0.12);
+  border-radius: 999px;
+  background: rgba(238, 240, 236, 0.82);
+  color: var(--ink);
+  font-size: 9px;
+  font-weight: 760;
+}
+
+.artist-token button {
+  width: 13px;
+  height: 13px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(31, 37, 40, 0.12);
+  color: var(--ink);
+  font-size: 9px;
+  line-height: 12px;
+  cursor: pointer;
+}
+
+.file-mini {
+  overflow: hidden;
+}
+
+.file-mini input[type="file"] {
+  width: 100%;
+  font-size: 9px;
+}
+
+.viz-fade {
+  animation: viz-fade 180ms ease-out;
+}
+
+@keyframes viz-fade {
+  from { opacity: 0.45; transform: translateY(2px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .empty-state {
@@ -1559,7 +1739,7 @@ input[type="range"] {
 .tooltip {
   position: fixed;
   z-index: 10;
-  max-width: 280px;
+  max-width: min(320px, calc(100vw - 24px));
   padding: 9px 10px;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -1567,8 +1747,16 @@ input[type="range"] {
   box-shadow: var(--shadow);
   color: var(--ink);
   font-size: 12px;
+  line-height: 1.34;
+  overflow-wrap: anywhere;
+  white-space: normal;
   pointer-events: none;
   opacity: 0;
+}
+
+.tooltip strong {
+  display: block;
+  margin-bottom: 3px;
 }
 
 .user-panel {
@@ -1667,6 +1855,40 @@ input[type="range"] {
   z-index: 80;
   display: none;
   pointer-events: none;
+}
+
+.artist-context-menu {
+  position: fixed;
+  z-index: 80;
+  display: none;
+  min-width: 148px;
+  padding: 5px;
+  border: 1px solid rgba(31, 37, 40, 0.16);
+  border-radius: 7px;
+  background: #fbfcfa;
+  box-shadow: 0 14px 32px rgba(31, 37, 40, 0.18);
+}
+
+.artist-context-menu.is-open {
+  display: grid;
+  gap: 4px;
+}
+
+.artist-context-menu button {
+  width: 100%;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  padding: 5px 7px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 760;
+  cursor: pointer;
+}
+
+.artist-context-menu button:hover {
+  background: var(--neutral-light);
 }
 
 .tour-overlay.is-open {

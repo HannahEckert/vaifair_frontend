@@ -1,4 +1,4 @@
-# VISTA Model Run Studio
+# VAIFAIR Model Run Studio
 
 Frontend-only D3 interface for visual analysis of recommender model runs and custom intersectional groups.
 
