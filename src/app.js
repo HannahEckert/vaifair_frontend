@@ -1721,7 +1721,41 @@ function modelTabMeta(model) {
   if (!model || !group) return "not loaded";
   const iteration = model.runIds.includes(state.selectedIteration) ? state.selectedIteration : latestIteration(model);
   const metric = artistRepresentationMetric(model, group, iteration);
-  return `${model.runIds.length} iterations | ${d3.format(",")(model.artists?.length || 0)} creators | ${biasTickFormat(targetGap(metric))}`;
+  const spread = modelBiasSpread(model, iteration);
+  return `${model.runIds.length} iter. | ${d3.format(",")(model.artists?.length || 0)} creators | focus ${biasTickFormat(targetGap(metric))} | spread ${d3.format(".1%")(spread.absSpread)}`;
+}
+
+function modelBiasSpread(model, iteration = latestIteration(model)) {
+  const cells = artistDistributionCells(model, iteration, state.atlasX, state.atlasY)
+    .filter((cell) => cell.artists && (cell.catalogTracks || cell.trainingCount || cell.recExposure));
+  if (!cells.length) {
+    return { absSpread: 0, under: 0, over: 0, exposedShare: 0 };
+  }
+  const gaps = cells.map((cell) => targetGap(cell));
+  const absSpread = d3.sum(gaps, (gap) => Math.abs(gap)) / 2;
+  const under = Math.abs(Math.min(0, d3.min(gaps) || 0));
+  const over = Math.max(0, d3.max(gaps) || 0);
+  const exposedCreators = d3.sum(cells, (cell) => cell.exposedArtists || 0);
+  const creators = d3.sum(cells, (cell) => cell.artists || 0) || 1;
+  return { absSpread, under, over, exposedShare: exposedCreators / creators };
+}
+
+function modelTabBars(model) {
+  if (model?.pending) return `<span class="model-tab-waitbar"><span></span></span>`;
+  const iteration = model.runIds.includes(state.selectedIteration) ? state.selectedIteration : latestIteration(model);
+  const group = focusGroup();
+  const metric = artistRepresentationMetric(model, group, iteration);
+  const spread = modelBiasSpread(model, iteration);
+  const focusWidth = Math.min(100, Math.abs(targetGap(metric)) * 600);
+  const spreadWidth = Math.min(100, spread.absSpread * 350);
+  const exposureWidth = Math.min(100, metric.recShare * 100);
+  return `
+    <span class="model-tab-bars" aria-hidden="true">
+      <span class="tab-mini-row"><b>focus</b><span><i style="width:${focusWidth}%;--bar:${targetGap(metric) < 0 ? colors.red : colors.blue}"></i></span></span>
+      <span class="tab-mini-row"><b>spread</b><span><i style="width:${spreadWidth}%;--bar:${colors.ink}"></i></span></span>
+      <span class="tab-mini-row"><b>exposure</b><span><i style="width:${exposureWidth}%;--bar:${colorForGroup(group)}"></i></span></span>
+    </span>
+  `;
 }
 
 function modelTabGlyph() {
@@ -1825,6 +1859,7 @@ function updateModelControls() {
       <button type="button" class="model-tab ${model.id === state.activeModelId ? "is-active" : ""} ${model.pending ? "is-pending" : ""}" data-model-tab="${model.id}" title="${model.runName || model.label || model.id}" ${model.pending ? "aria-busy=\"true\"" : ""}>
         <span class="model-tab-name">${index === 0 ? "Initial" : (model.runName || model.label || `Model ${index + 1}`)}${model.pending ? `<span class="tab-spinner" aria-hidden="true"></span>` : modelTabGlyph()}</span>
         <span class="model-tab-meta">${modelTabMeta(model)}</span>
+        ${modelTabBars(model)}
       </button>
     `).join("") + `
       <button type="button" class="model-tab-add" data-add-model-tab aria-label="Create another model run">+</button>
@@ -3466,6 +3501,20 @@ function renderArtistRepresentativenessAtlas() {
     .attr("rx", 1)
     .attr("fill", colors.ink)
     .attr("fill-opacity", (d) => d.opacity);
+  nodes.append("rect")
+    .attr("class", "artist-cell-hit-target")
+    .attr("x", -x.bandwidth() / 2)
+    .attr("y", -cellHeight / 2)
+    .attr("width", x.bandwidth())
+    .attr("height", cellHeight)
+    .attr("rx", 4)
+    .attr("fill", "transparent")
+    .attr("pointer-events", (d) => canCreateAtlasGroup(d) ? "all" : "none")
+    .style("cursor", (d) => canCreateAtlasGroup(d) ? "pointer" : "default")
+    .on("click", (event, d) => {
+      event.stopPropagation();
+      addArtistGroupFromCell(d);
+    });
   applyLinkedHover();
 }
 
