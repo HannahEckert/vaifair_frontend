@@ -1073,9 +1073,51 @@ function prepareModel(rawModel) {
   };
 }
 
+function modelHasStaticData(rawModel) {
+  return rawArray(rawModel?.tracks || rawModel?.items).length
+    || rawArray(rawModel?.demographics || rawModel?.users).length
+    || rawArray(rawModel?.artistExposures || rawModel?.artist_exposures).length
+    || rawArray(rawModel?.userStatistics || rawModel?.user_statistics).length
+    || rawArray(rawModel?.trainingInteractions || rawModel?.training_interactions || rawModel?.interactions).length;
+}
+
+function hydrateModelWithReference(rawModel, referenceModel) {
+  if (!rawModel || !referenceModel) return rawModel;
+  const staticKeys = [
+    "demographics",
+    "users",
+    "tracks",
+    "items",
+    "trainingInteractions",
+    "training_interactions",
+    "interactions",
+    "userStatistics",
+    "user_statistics",
+    "artistExposures",
+    "artist_exposures",
+    "artistLanguageMatching",
+    "artist_language_matching",
+    "userCountryTrainProportions",
+    "user_country_train_proportions",
+    "userGenderTrainProportions",
+    "user_gender_train_proportions"
+  ];
+  const hydrated = { ...referenceModel, ...rawModel };
+  if (rawModel.runs == null && rawModel.iterations != null) hydrated.runs = rawModel.iterations;
+  staticKeys.forEach((key) => {
+    if (rawModel[key] == null && referenceModel[key] != null) hydrated[key] = referenceModel[key];
+  });
+  hydrated.id = rawModel.id || rawModel.label || rawModel.model || `model-${Date.now()}`;
+  hydrated.label = rawModel.label || rawModel.runName || rawModel.id || referenceModel.label;
+  return hydrated;
+}
+
 function prepareModels(rawModels) {
   const seenIds = new Map();
-  return rawArray(rawModels).map((rawModel, index) => {
+  const models = rawArray(rawModels);
+  const referenceModel = models.find(modelHasStaticData);
+  return models.map((rawModel, index) => {
+    rawModel = hydrateModelWithReference(rawModel, referenceModel);
     const model = prepareModel(rawModel);
     const backendId = rawModel.id || rawModel.label || model.id || model.label || `model-${index + 1}`;
     const baseId = cleanId(backendId || `model-${index + 1}`) || `model-${index + 1}`;
@@ -1919,7 +1961,7 @@ function updateActiveSummary() {
   }
   const iteration = latestIteration(model);
   const metric = artistRepresentationMetric(model, artistGroup, iteration);
-  els.activeSummary.textContent = `${model.runName || model.label || model.id} loaded: ${model.runIds.length} iterations, ${d3.format(",")(model.artists?.length || 0)} creators, ${d3.format(",")(model.users?.length || 0)} users | active iteration ${iteration} | ${artistGroup.name} (${metric.artists} creators) | ${userGroup.name} | ${biasTickFormat(targetGap(metric))} exposure bias`;
+  els.activeSummary.textContent = `${model.runName || model.label || model.id} | ${model.runIds.length} iterations | ${d3.format(",")(model.artists?.length || 0)} creators | ${d3.format(",")(model.users?.length || 0)} users | iteration ${iteration} | creators: ${artistGroup.name} (${metric.artists}) | users: ${userGroup.name} | exposure bias ${biasTickFormat(targetGap(metric))}`;
 }
 
 function panelExportName(panel) {
@@ -2313,12 +2355,33 @@ function renderArtistScatter() {
   const maxExposure = d3.max(artists, (d) => d.exposure) || 1;
   const rows = artists.filter((d) => d.exposure > 0).sort((a, b) => d3.descending(a.exposure, b.exposure)).slice(0, 420);
   const frame = chartFrame("#artistScatter", { top: 10, right: 86, bottom: 46, left: 58 });
-  const positiveTrain = rows.map((d) => Math.max(0.0001, d.trainPopularity)).filter((d) => d > 0);
-  const positiveExposure = rows.map((d) => Math.max(0.0001, d.exposure)).filter((d) => d > 0);
+  if (!rows.length) {
+    frame.svg.append("text")
+      .attr("x", frame.width / 2)
+      .attr("y", frame.height / 2)
+      .attr("text-anchor", "middle")
+      .attr("fill", colors.muted)
+      .attr("font-size", 12)
+      .attr("font-weight", 700)
+      .text("No positive creator exposure available for this iteration.");
+    return;
+  }
+  const positiveTrain = rows.map((d) => Math.max(0.0001, num(d.trainPopularity, 0.0001))).filter(Number.isFinite);
+  const positiveExposure = rows.map((d) => Math.max(0.0001, num(d.exposure, 0.0001))).filter(Number.isFinite);
   const xDomain = d3.extent(positiveTrain);
   const yDomain = d3.extent(positiveExposure);
-  if (xDomain[0] === xDomain[1]) xDomain[0] /= 10;
-  if (yDomain[0] === yDomain[1]) yDomain[0] /= 10;
+  if (!Number.isFinite(xDomain[0]) || !Number.isFinite(xDomain[1])) xDomain.splice(0, 2, 0.0001, 0.001);
+  if (!Number.isFinite(yDomain[0]) || !Number.isFinite(yDomain[1])) yDomain.splice(0, 2, 0.0001, 0.001);
+  if (xDomain[0] <= 0) xDomain[0] = 0.0001;
+  if (yDomain[0] <= 0) yDomain[0] = 0.0001;
+  if (xDomain[0] === xDomain[1]) {
+    xDomain[0] = Math.max(0.0001, xDomain[0] / 10);
+    xDomain[1] = xDomain[1] * 10;
+  }
+  if (yDomain[0] === yDomain[1]) {
+    yDomain[0] = Math.max(0.0001, yDomain[0] / 10);
+    yDomain[1] = yDomain[1] * 10;
+  }
   const x = d3.scaleLog().domain(xDomain).range([0, frame.innerWidth]);
   const y = d3.scaleLog().domain(yDomain).range([frame.innerHeight, 0]);
   const tickFormat = (value) => {
@@ -2329,12 +2392,15 @@ function renderArtistScatter() {
   };
   const sensibleLogTicks = (domain) => {
     const [min, max] = domain;
+    if (!Number.isFinite(min) || !Number.isFinite(max) || min <= 0 || max <= 0) return [0.0001, 0.001, 0.01];
     const powers = d3.range(Math.floor(Math.log10(min)), Math.ceil(Math.log10(max)) + 1)
       .map((power) => Math.pow(10, power))
       .filter((value) => value >= min * 0.98 && value <= max * 1.02);
     if (powers.length >= 2) return powers;
     const middle = Math.pow(10, (Math.log10(min) + Math.log10(max)) / 2);
-    return [...new Set([min, middle, max].map((value) => Number(value.toPrecision(2))))];
+    return [...new Set([min, middle, max]
+      .filter((value) => Number.isFinite(value) && value > 0)
+      .map((value) => Number(value.toPrecision(2))))];
   };
   const xTicks = sensibleLogTicks(xDomain);
   const yTicks = sensibleLogTicks(yDomain);
@@ -2895,12 +2961,13 @@ function renderArtistTrajectory() {
 
   const step = iterations.length > 1 ? Math.abs(x(iterations[1]) - x(iterations[0])) : frame.innerWidth * 0.55;
   frame.g.selectAll("rect.iteration-band").data(iterations).join("rect")
-    .attr("class", "iteration-band")
+    .attr("class", (d) => `iteration-band${d === activeIteration ? " is-active-iteration" : ""}`)
     .attr("x", (d) => x(d) - step / 2)
     .attr("y", 0)
     .attr("width", step)
     .attr("height", frame.innerHeight)
-    .attr("fill", (d) => d === activeIteration ? colors.pale : "transparent")
+    .attr("rx", 5)
+    .attr("fill", (d) => d === activeIteration ? "rgba(173, 211, 185, 0.34)" : "transparent")
     .attr("stroke", (d) => d === activeIteration ? colors.ink : "none")
     .attr("stroke-opacity", 0.2)
     .attr("pointer-events", "all")
@@ -3658,6 +3725,17 @@ function renderUserArtistEvolution() {
   addAxisLabels(frame, "iterations", "exposure bias");
 
   const hitWidth = Math.max(28, Math.min(72, x.step() * 0.58));
+  frame.g.selectAll("rect.user-active-iteration-band").data([latestIteration(model)]).join("rect")
+    .attr("class", "iteration-band is-active-iteration user-active-iteration-band")
+    .attr("x", (d) => x(d) - hitWidth / 2)
+    .attr("y", 0)
+    .attr("width", hitWidth)
+    .attr("height", frame.innerHeight)
+    .attr("rx", 5)
+    .attr("fill", "rgba(173, 211, 185, 0.34)")
+    .attr("stroke", colors.ink)
+    .attr("stroke-opacity", 0.18)
+    .attr("pointer-events", "none");
   frame.g.selectAll("rect.user-iteration-hit").data(iterations).join("rect")
     .attr("class", "user-iteration-hit")
     .attr("x", (d) => x(d) - hitWidth / 2)
