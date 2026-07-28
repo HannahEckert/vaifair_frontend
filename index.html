@@ -62,7 +62,9 @@
             </div>
             <div class="control-grid">
               <label>
-                Popularity
+                <span class="label-inline">Popularity
+                  <span class="atlas-info concept-info" aria-label="Creator popularity group explanation"><strong>?</strong><span class="atlas-info-popover">Low, Middle, and High are recomputed within the active model from creator training-popularity terciles.</span></span>
+                </span>
                 <select id="groupPopularitySelect">
                   <option value="any">Any</option>
                   <option value="low">Low</option>
@@ -216,7 +218,9 @@
           </div>
           <div class="control-grid">
             <label>
-              Popularity
+              <span class="label-inline">Popularity
+                <span class="atlas-info concept-info" aria-label="User popularity group explanation"><strong>?</strong><span class="atlas-info-popover">Low, Middle, and High are recomputed within the active model from user average training-popularity terciles.</span></span>
+              </span>
               <select id="userPopularitySelect">
                 <option value="any">Any</option>
                 <option value="low">Low</option>
@@ -342,6 +346,26 @@
             Intervention label
             <input id="interventionNameInput" type="text" value="Exposure rebalancing">
           </label>
+          <div class="control-grid fairness-control-grid">
+            <label>
+              Fairness focus
+              <select id="ppWeightSelect">
+                <option value="0" selected>0% off</option>
+                <option value="0.25">25% weak</option>
+                <option value="0.5">50% middle</option>
+                <option value="0.75">75% strong</option>
+                <option value="1">100% absolute</option>
+              </select>
+            </label>
+            <label>
+              Fairness dimension
+              <select id="ppDimensionSelect">
+                <option value="country" selected>Creator country</option>
+                <option value="gender">Creator gender</option>
+                <option value="language">Creator language</option>
+              </select>
+            </label>
+          </div>
           <label>
             Provider exposure weight
             <div class="range-row">

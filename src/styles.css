@@ -992,6 +992,10 @@ label {
   font-weight: 700;
 }
 
+label.is-disabled {
+  opacity: 0.48;
+}
+
 .label-inline {
   display: inline-flex;
   align-items: center;

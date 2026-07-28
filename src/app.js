@@ -119,6 +119,8 @@ groupList: document.querySelector("#groupList"),
   popularityWeight: document.querySelector("#popularityWeight"),
   popularityWeightValue: document.querySelector("#popularityWeightValue"),
   interventionName: document.querySelector("#interventionNameInput"),
+  ppWeight: document.querySelector("#ppWeightSelect"),
+  ppDimension: document.querySelector("#ppDimensionSelect"),
   atlasOrder: document.querySelector("#atlasOrderSelect"),
   atlasGrouping: document.querySelector("#atlasGroupingSelect"),
   atlasX: document.querySelector("#atlasXDimensionSelect"),
@@ -445,6 +447,13 @@ function updateRangeLabels() {
   els.exposureWeightValue.textContent = els.exposureWeight.value;
   els.accuracyWeightValue.textContent = els.accuracyWeight.value;
   els.popularityWeightValue.textContent = els.popularityWeight.value;
+  updatePpControls();
+}
+
+function updatePpControls() {
+  const active = Number(els.ppWeight?.value || 0) > 0;
+  if (els.ppDimension) els.ppDimension.disabled = !active;
+  els.ppDimension?.closest("label")?.classList.toggle("is-disabled", !active);
 }
 
 function resetArtistGroups() {
@@ -539,6 +548,7 @@ function openArtistContextMenu(event, artists) {
 }
 
 function currentRunRequest() {
+  const ppWeight = Number(els.ppWeight?.value || 0);
   return {
     n: Number(els.runs.value),
     dataset: els.dataset.value,
@@ -546,6 +556,11 @@ function currentRunRequest() {
     choice_model: els.choiceModel.value,
     config: els.configFile.value,
     artists_to_exclude: state.excludedArtists.length ? state.excludedArtists : null,
+    pp: ppWeight > 0,
+    pp_dimension: els.ppDimension?.value || "country",
+    pp_l: ppWeight,
+    pp_target_distribution: state.targetDistribution === "catalog" ? "catalog" : "interactions",
+    pp_seed: 42,
     intervention: {
       label: els.interventionName.value,
       provider_exposure_weight: Number(els.exposureWeight.value),
@@ -578,6 +593,9 @@ async function importRunConfig(file) {
   if (request.choice_model && [...els.choiceModel.options].some((option) => option.value === request.choice_model)) els.choiceModel.value = request.choice_model;
   if (request.config && [...els.configFile.options].some((option) => option.value === request.config)) els.configFile.value = request.config;
   state.excludedArtists = Array.isArray(request.artists_to_exclude) ? request.artists_to_exclude : [];
+  if (request.pp_l != null && els.ppWeight) els.ppWeight.value = String(request.pp_l);
+  if (request.pp_dimension && els.ppDimension && [...els.ppDimension.options].some((option) => option.value === request.pp_dimension)) els.ppDimension.value = request.pp_dimension;
+  if (request.pp_target_distribution) state.targetDistribution = request.pp_target_distribution === "catalog" ? "catalog" : "training";
   if (request.intervention?.label) els.interventionName.value = request.intervention.label;
   if (request.intervention?.provider_exposure_weight != null) els.exposureWeight.value = request.intervention.provider_exposure_weight;
   if (request.intervention?.accuracy_preservation != null) els.accuracyWeight.value = request.intervention.accuracy_preservation;
@@ -652,7 +670,7 @@ const atlasDimensions = {
   },
   trainingBand: {
     label: "training popularity",
-    value: (artist) => popularityBand(artist.trainingPopularity),
+    value: (artist, exposure, model) => popularityBand(artist.trainingPopularity, model?.popularityThresholds?.creator),
     format: (value) => value,
     order: bandOrder
   },
@@ -664,11 +682,46 @@ const atlasDimensions = {
   }
 };
 
-function popularityBand(value) {
-  const v = num(value);
-  if (v < 0.0005) return "low";
-  if (v < 0.003) return "middle";
+function popularityThresholds(values) {
+  const sorted = values
+    .map((value) => num(value, NaN))
+    .filter(Number.isFinite)
+    .sort(d3.ascending);
+  if (!sorted.length) return null;
+  return {
+    lowMax: d3.quantileSorted(sorted, 1 / 3),
+    middleMax: d3.quantileSorted(sorted, 2 / 3),
+    count: sorted.length
+  };
+}
+
+function popularityBand(value, thresholds) {
+  const v = num(value, NaN);
+  if (!Number.isFinite(v) || !thresholds) return "middle";
+  if (thresholds.lowMax === thresholds.middleMax) {
+    if (v < thresholds.lowMax) return "low";
+    if (v > thresholds.middleMax) return "high";
+    return "middle";
+  }
+  if (v <= thresholds.lowMax) return "low";
+  if (v <= thresholds.middleMax) return "middle";
   return "high";
+}
+
+function attachPopularityBands(model) {
+  const creatorThresholds = popularityThresholds((model.artists || []).map((artist) => artist.trainingPopularity));
+  const userThresholds = popularityThresholds((model.users || []).map((user) => user.trainPopularity));
+  model.popularityThresholds = {
+    creator: creatorThresholds,
+    user: userThresholds
+  };
+  (model.artists || []).forEach((artist) => {
+    artist.popularityBand = popularityBand(artist.trainingPopularity, creatorThresholds);
+  });
+  (model.users || []).forEach((user) => {
+    user.popularityBand = popularityBand(user.trainPopularity, userThresholds);
+  });
+  return model;
 }
 
 function bandOrder(a, b) {
@@ -678,6 +731,16 @@ function bandOrder(a, b) {
 
 function languageValue(row) {
   return String(row.language || row.lang || row.locale || row.country || "").trim().toLowerCase();
+}
+
+function normalizeArtistExposureRows(rows) {
+  const total = d3.sum(rows || [], (row) => num(row.exposure));
+  if (!total) return rows || [];
+  return (rows || []).map((row) => ({
+    ...row,
+    rawExposure: num(row.exposure),
+    exposure: num(row.exposure) / total
+  }));
 }
 
 function matchesLanguage(row, expected) {
@@ -740,7 +803,7 @@ function shortAxisTick(dim, value) {
 }
 
 function canCreateAtlasGroup(cell) {
-  return cell.artists && [cell.xKey, cell.yKey].includes("country") && [cell.xKey, cell.yKey].includes("gender");
+  return Boolean(cell.artists && cell.artistRows?.length);
 }
 
 function prepareAggregatedModel(rawModel) {
@@ -907,7 +970,7 @@ function prepareAggregatedModel(rawModel) {
         topItems
       });
     });
-    artistExposureByRun.set(iteration, [...artistExposure.values()]);
+    artistExposureByRun.set(iteration, normalizeArtistExposureRows([...artistExposure.values()]));
   });
 
   return {
@@ -1056,7 +1119,7 @@ function prepareModel(rawModel) {
         topItems
       });
     });
-    artistExposureByRun.set(run.iteration, [...artistExposure.values()]);
+    artistExposureByRun.set(run.iteration, normalizeArtistExposureRows([...artistExposure.values()]));
   });
 
   return {
@@ -1132,6 +1195,7 @@ function logPreparedModel(rawModel, model) {
       iteration,
       model.artistExposureByRun?.get(iteration)?.filter((row) => num(row.exposure) > 0).length || 0
     ])),
+    popularityThresholds: model.popularityThresholds,
     hydratedArtistExposureStats: Boolean(rawModel?.__artistExposureStatsFromReference),
     hydratedUserStatistics: Boolean(rawModel?.__userStatisticsFromReference)
   });
@@ -1151,14 +1215,14 @@ function prepareModels(rawModels) {
     seenIds.set(baseId, count);
     const uniqueId = count === 1 ? baseId : `${baseId}-${count}`;
     const runName = index === 0 ? "Initial" : (rawModel.runName || rawModel.label || rawModel.id || `Model run ${index + 1}`);
-    const prepared = {
+    const prepared = attachPopularityBands({
       ...model,
       backendId,
       id: uniqueId,
       runName,
       runIndex: index + 1,
       loadedAt: rawModel.loadedAt || new Date().toISOString()
-    };
+    });
     logPreparedModel(rawModel, prepared);
     return prepared;
   });
@@ -1192,7 +1256,7 @@ function latestIteration(model) {
   return ids[ids.length - 1] || model.runIds[model.runIds.length - 1];
 }
 
-function groupMatches(group, user) {
+function groupMatches(group, user, model = activeModel()) {
   if (group.id === "all") return true;
   if (group.userIds?.length) return group.userIds.includes(user.user_id);
   if (group.gender !== "any") {
@@ -1204,13 +1268,13 @@ function groupMatches(group, user) {
   if (group.countries.length && !group.countries.includes(String(user.country).toUpperCase())) return false;
   if (group.continent && group.continent !== "any" && continentValue(user) !== group.continent) return false;
   if (group.language && !matchesLanguage(user, group.language)) return false;
-  if (group.popularity && group.popularity !== "any" && popularityBand(user.trainPopularity) !== group.popularity) return false;
+  if (group.popularity && group.popularity !== "any" && popularityBand(user.trainPopularity, model?.popularityThresholds?.user) !== group.popularity) return false;
   if (group.ageMin !== null && num(user.age, -1) < group.ageMin) return false;
   if (group.ageMax !== null && num(user.age, 999) > group.ageMax) return false;
   return true;
 }
 
-function userGroupMatches(group, user) {
+function userGroupMatches(group, user, model = activeModel()) {
   if (group.id === "all-users") return true;
   if (group.gender !== "any") {
     const gender = String(user.gender || "").toLowerCase();
@@ -1221,7 +1285,7 @@ function userGroupMatches(group, user) {
   if (group.countries.length && !group.countries.includes(String(user.country).toUpperCase())) return false;
   if (group.continent && group.continent !== "any" && continentValue(user) !== group.continent) return false;
   if (group.language && !matchesLanguage(user, group.language)) return false;
-  if (group.popularity && group.popularity !== "any" && popularityBand(user.trainPopularity) !== group.popularity) return false;
+  if (group.popularity && group.popularity !== "any" && popularityBand(user.trainPopularity, model?.popularityThresholds?.user) !== group.popularity) return false;
   if (group.ageMin !== null && num(user.age, -1) < group.ageMin) return false;
   if (group.ageMax !== null && num(user.age, 999) > group.ageMax) return false;
   return true;
@@ -1231,11 +1295,11 @@ function customGroups() {
   return state.groups.filter((group) => group.id !== "all");
 }
 
-function userGroupMemberships(user) {
-  return customGroups().filter((group) => groupMatches(group, user));
+function userGroupMemberships(user, model = activeModel()) {
+  return customGroups().filter((group) => groupMatches(group, user, model));
 }
 
-function providerMatchesGroup(group, provider) {
+function providerMatchesGroup(group, provider, model = activeModel()) {
   if (group.id === "all" || group.userIds?.length) return false;
   const explicitArtistMatch = group.artistNames?.includes(provider.artist);
   const hasAttributeFilters = group.gender !== "any" || Boolean(group.countries?.length);
@@ -1252,17 +1316,17 @@ function providerMatchesGroup(group, provider) {
   if (group.countries.length && !group.countries.includes(String(provider.country).toUpperCase())) return false;
   if (group.continent && group.continent !== "any" && continentValue(provider) !== group.continent) return false;
   if (group.language && !matchesLanguage(provider, group.language)) return false;
-  if (group.popularity && group.popularity !== "any" && popularityBand(provider.trainingPopularity || provider.trainPopularity) !== group.popularity) return false;
+  if (group.popularity && group.popularity !== "any" && popularityBand(provider.trainingPopularity || provider.trainPopularity, model?.popularityThresholds?.creator) !== group.popularity) return false;
   return true;
 }
 
-function providerGroupMemberships(provider) {
-  return customGroups().filter((group) => providerMatchesGroup(group, provider));
+function providerGroupMemberships(provider, model = activeModel()) {
+  return customGroups().filter((group) => providerMatchesGroup(group, provider, model));
 }
 
 function artistRowsForGroup(model, group) {
   if (group.id === "all") return model.artists || [];
-  return (model.artists || []).filter((artist) => providerMatchesGroup(group, artist));
+  return (model.artists || []).filter((artist) => providerMatchesGroup(group, artist, model));
 }
 
 function updateSelectedArtistsStatus() {}
@@ -1437,7 +1501,7 @@ function artistDistributionCells(model, iteration, xKey = "country", yKey = "gen
       trainingCount,
       recExposure
     };
-  }, (artist) => xDim.value(artist, exposureByArtist.get(artist.artist)), (artist) => yDim.value(artist, exposureByArtist.get(artist.artist)));
+  }, (artist) => xDim.value(artist, exposureByArtist.get(artist.artist), model), (artist) => yDim.value(artist, exposureByArtist.get(artist.artist), model));
   const totalCatalog = model.totalCatalogTracks || 1;
   const totalTraining = model.totalTrainingInteractions || 1;
   const totalExposure = d3.sum(artistExposureForRun(model, iteration), (artist) => artist.exposure) || 1;
@@ -1617,11 +1681,11 @@ function drawMembershipGlyph(selection, memberships, radius, opacity = 0.75) {
 }
 
 function rowsForGroup(model, group) {
-  return model.users.filter((user) => groupMatches(group, user));
+  return model.users.filter((user) => groupMatches(group, user, model));
 }
 
 function rowsForUserGroup(model, group) {
-  return model.users.filter((user) => userGroupMatches(group, user));
+  return model.users.filter((user) => userGroupMatches(group, user, model));
 }
 
 function groupRunMetric(model, group, iteration) {
@@ -2456,7 +2520,7 @@ function renderArtistScatter() {
     .attr("class", "provider-point")
     .attr("data-linked", "true")
     .attr("data-provider-label", (d) => d.artist)
-    .attr("data-group-ids", (d) => providerGroupMemberships(d).map((group) => group.id).join(","))
+    .attr("data-group-ids", (d) => providerGroupMemberships(d, model).map((group) => group.id).join(","))
     .attr("data-base-opacity", 0.86)
     .attr("transform", (d) => `translate(${x(Math.max(0.0001, d.trainPopularity))},${y(Math.max(0.0001, d.exposure))})`)
     .on("mouseenter", (_, d) => setHoverProvider(d.artist))
@@ -2477,7 +2541,7 @@ function renderArtistScatter() {
   providerPoints.each(function(d) {
     const radius = exposureRadiusScale(maxExposure, [3, 9])(d.exposure);
     const node = d3.select(this);
-    drawMembershipGlyph(node, providerGroupMemberships(d), radius, 0.72);
+    drawMembershipGlyph(node, providerGroupMemberships(d, model), radius, 0.72);
     node.append("circle")
       .attr("r", radius + 0.7)
       .attr("fill", "none")
@@ -2493,7 +2557,12 @@ function renderArtistScatter() {
     }
   });
   const placedLabels = [];
-  const labelRows = rows.slice(0, 18).map((row) => {
+  const focusedGroup = focusGroup();
+  const focusedNames = new Set(artistRowsForGroup(model, focusedGroup).map((artist) => artist.artist));
+  const labelSource = focusedGroup.id === "all"
+    ? rows.slice(0, 18)
+    : rows.filter((row) => focusedNames.has(row.artist)).slice(0, 10);
+  const labelRows = labelSource.map((row) => {
     const label = row.artist.length > 15 ? `${row.artist.slice(0, 14)}.` : row.artist;
     const labelX = Math.max(2, Math.min(frame.innerWidth - 82, x(Math.max(0.0001, row.trainPopularity)) + 7));
     const labelY = Math.max(9, Math.min(frame.innerHeight - 6, y(Math.max(0.0001, row.exposure)) - 5));
@@ -2508,7 +2577,7 @@ function renderArtistScatter() {
     .attr("class", "provider-label")
     .attr("data-linked", "true")
     .attr("data-provider-label", (d) => d.artist)
-    .attr("data-group-ids", (d) => providerGroupMemberships(d).map((group) => group.id).join(","))
+    .attr("data-group-ids", (d) => providerGroupMemberships(d, model).map((group) => group.id).join(","))
     .attr("data-base-opacity", 1)
     .attr("x", (d) => d.labelX)
     .attr("y", (d) => d.labelY)
@@ -3337,7 +3406,12 @@ function renderArtistRepresentativenessAtlas() {
   const nodes = frame.g.selectAll("g.artist-atlas-cell").data(cells).join("g")
     .attr("class", "artist-atlas-cell artist-cell")
     .attr("data-linked", "true")
-    .attr("data-group-ids", (d) => canCreateAtlasGroup(d) ? state.groups.filter((group) => group.id !== "all" && group.countries?.includes(d.country) && genderCode(group.gender) === genderCode(d.gender)).map((group) => group.id).join(",") : "")
+    .attr("data-group-ids", (d) => {
+      return state.groups
+        .filter((group) => group.id !== "all" && (d.artistRows || []).some((artist) => providerMatchesGroup(group, artist, model)))
+        .map((group) => group.id)
+        .join(",");
+    })
     .attr("data-base-opacity", 1)
     .attr("transform", (d) => `translate(${x(d.x) + x.bandwidth() / 2},${y(d.y) + y.bandwidth() / 2})`)
     .style("cursor", (d) => canCreateAtlasGroup(d) ? "pointer" : "default")
@@ -3349,7 +3423,7 @@ function renderArtistRepresentativenessAtlas() {
       event.preventDefault();
       openArtistContextMenu(event, (d.artistRows || []).map((artist) => artist.artist));
     })
-    .on("mousemove", (event, d) => showTip(event, `<strong>${formatAtlasCellLabel(d)}</strong><br>${d.artists} creators, ${d.exposedArtists || 0} exposed<br>catalog ${pct(d.catalogShare)} / ${d3.format(",")(Math.round(d.catalogTracks))} tracks<br>training ${pct(d.trainingShare)} / ${d3.format(",")(Math.round(d.trainingCount))} interactions<br>recommendation ${pct(d.recShare)} / ${fmt(d.recExposure)} exposure<br>target ${state.targetDistribution}<br>absolute gap ${d3.format("+.1%")(d.gapTarget ?? targetGap(d))}<br>proportional gap ${d3.format("+.0%")(d.proportionalGap || 0)}<br>within-group SD ${d3.format(".2%")(d.gapStd || 0)}<br>creator gap range ${d3.format("+.1%")(d.gapMin || 0)} to ${d3.format("+.1%")(d.gapMax || 0)}${canCreateAtlasGroup(d) ? "<br><small>click to create creator group</small>" : ""}`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${formatAtlasCellLabel(d)}</strong><br>${d.artists} creators, ${d.exposedArtists || 0} exposed<br>catalog ${pct(d.catalogShare)} / ${d3.format(",")(Math.round(d.catalogTracks))} tracks<br>training ${pct(d.trainingShare)} / ${d3.format(",")(Math.round(d.trainingCount))} interactions<br>recommendation ${pct(d.recShare)} / ${fmt(d.recExposure)} share<br>target ${state.targetDistribution}<br>absolute gap ${d3.format("+.1%")(d.gapTarget ?? targetGap(d))}<br>proportional gap ${d3.format("+.0%")(d.proportionalGap || 0)}<br>within-group SD ${d3.format(".2%")(d.gapStd || 0)}<br>creator gap range ${d3.format("+.1%")(d.gapMin || 0)} to ${d3.format("+.1%")(d.gapMax || 0)}${canCreateAtlasGroup(d) ? "<br><small>click to create creator group</small>" : ""}`))
     .on("mouseleave", hideTip);
   nodes.append("rect")
     .attr("x", -x.bandwidth() / 2)
@@ -3358,8 +3432,14 @@ function renderArtistRepresentativenessAtlas() {
     .attr("height", cellHeight)
     .attr("rx", 4)
     .attr("fill", (d) => d.artists ? gapColor(Math.max(-maxGap, Math.min(maxGap, state.atlasRelativeEncoding ? d.proportionalGap : d.gapTarget))) : "#ffffff")
-    .attr("stroke", (d) => canCreateAtlasGroup(d) && state.groups.some((group) => group.id === state.focusGroupId && group.countries?.includes(d.country) && genderCode(group.gender) === genderCode(d.gender)) ? colors.ink : colors.line)
-    .attr("stroke-width", (d) => canCreateAtlasGroup(d) && state.groups.some((group) => group.id === state.focusGroupId && group.countries?.includes(d.country) && genderCode(group.gender) === genderCode(d.gender)) ? 2 : 1);
+    .attr("stroke", (d) => {
+      const focused = state.groups.find((group) => group.id === state.focusGroupId);
+      return focused && (d.artistRows || []).some((artist) => providerMatchesGroup(focused, artist, model)) ? colors.ink : colors.line;
+    })
+    .attr("stroke-width", (d) => {
+      const focused = state.groups.find((group) => group.id === state.focusGroupId);
+      return focused && (d.artistRows || []).some((artist) => providerMatchesGroup(focused, artist, model)) ? 2 : 1;
+    });
   const barBase = cellHeight / 2 - 7;
   barCols[0].x = -barWidth * 1.8;
   barCols[1].x = 0;
@@ -3840,22 +3920,32 @@ function renderUserArtistEvolution() {
 
 function addArtistGroupFromCell(cell) {
   if (!canCreateAtlasGroup(cell)) return;
-  const exists = state.groups.some((group) => genderCode(group.gender) === genderCode(cell.gender) && group.countries?.length === 1 && group.countries[0] === cell.country);
-  if (exists) return;
+  const names = [...new Set((cell.artistRows || []).map((artist) => artist.artist).filter(Boolean))];
+  const signature = names.slice().sort().join("\u001f");
+  const exists = state.groups.find((group) => (group.artistNames || []).slice().sort().join("\u001f") === signature);
+  if (exists) {
+    state.focusGroupId = exists.id;
+    state.selectedArtistKeys = new Set(exists.artistNames || []);
+    renderAll();
+    return;
+  }
   const id = `g-${Date.now()}`;
+  const color = palette[state.groups.length % palette.length];
   state.groups.push({
     id,
-    name: `${cell.country} / ${genderLabel(cell.gender)}`,
-    color: palette[state.groups.length % palette.length],
-    gender: genderCode(cell.gender),
-    countries: [cell.country],
-    continent: countryRegions[cell.country] || "Other regions",
+    name: formatAtlasCellLabel(cell),
+    color,
+    gender: "any",
+    countries: [],
+    continent: "any",
     language: "",
     popularity: "any",
     ageMin: null,
-    ageMax: null
+    ageMax: null,
+    artistNames: names
   });
   state.focusGroupId = id;
+  state.selectedArtistKeys = new Set(names);
   renderAll();
 }
 
@@ -4159,6 +4249,7 @@ els.clearExcludedArtists?.addEventListener("click", () => {
 });
 els.exportConfig?.addEventListener("click", exportRunConfig);
 els.importConfig?.addEventListener("change", () => importRunConfig(els.importConfig.files?.[0]));
+els.ppWeight?.addEventListener("change", updatePpControls);
 els.groupCountry.addEventListener("input", renderCountrySuggestions);
 els.userGroupCountry?.addEventListener("input", renderUserCountrySuggestions);
 document.querySelector("#atlasGenderToggle")?.addEventListener("click", () => {

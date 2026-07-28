@@ -117,6 +117,64 @@
     return rows.map((values) => Object.fromEntries(columns.map((column, index) => [column, d3.autoType({ value: values[index] }).value])));
   }
 
+  function parseTextTable(content, delimiter = ",") {
+    const text = String(content || "").trim();
+    if (!text) return [];
+    return delimiter === "\t" ? d3.tsvParse(text, d3.autoType) : d3.csvParse(text, d3.autoType);
+  }
+
+  function backendFileContent(entry) {
+    if (!entry) return "";
+    if (typeof entry === "string") return entry;
+    return entry.content || "";
+  }
+
+  function firstBackendFile(files, groupName, matcher) {
+    const group = files?.[groupName] || {};
+    return Object.entries(group).find(([name]) => matcher(name))?.[1];
+  }
+
+  function parseBackendFilesPayload(payload, fallbackDataset) {
+    const files = payload?.files;
+    if (!files) return null;
+    const acceptedFiles = files.Accepted_songs || files.accepted_songs || {};
+    const proportionFiles = files.Proportions || files.proportions || {};
+    const otherFiles = files.Other || files.other || {};
+    const userFiles = files.User || files.user || {};
+    const iterationIds = Object.keys(acceptedFiles)
+      .map((name) => name.match(/iteration_(\d+)/)?.[1])
+      .filter(Boolean)
+      .map(Number)
+      .sort((a, b) => a - b);
+    const runs = iterationIds.map((iteration) => ({
+      iteration,
+      accepted: parseTextTable(backendFileContent(acceptedFiles[`accepted_songs_iteration_${iteration}.csv`])),
+      countryProportions: parseTextTable(backendFileContent(proportionFiles[`country_proportions_iteration_${iteration}.csv`])),
+      genderProportions: parseTextTable(backendFileContent(proportionFiles[`gender_proportions_iteration_${iteration}.csv`]))
+    }));
+    const artistExposures = parseTextTable(backendFileContent(firstBackendFile(files, "Other", (name) => name === "artist_exposures.csv") || otherFiles["artist_exposures.csv"]));
+    const userStatistics = parseTextTable(backendFileContent(firstBackendFile(files, "User", (name) => name === "user_statistics.csv") || userFiles["user_statistics.csv"]));
+    const userCountryTrainProportions = parseTextTable(backendFileContent(proportionFiles["user_country_train_proportions.csv"]));
+    const userGenderTrainProportions = parseTextTable(backendFileContent(proportionFiles["user_gender_train_proportions.csv"]));
+    const artistLanguageMatching = parseTextTable(backendFileContent(firstBackendFile(files, "Other", (name) => name === "artist_language_matching.csv")));
+    return {
+      source: "api",
+      dataset: payload.dataset || fallbackDataset,
+      models: [{
+        id: payload.parameters?.model || payload.model || "BPR",
+        label: `${payload.parameters?.model || payload.model || "BPR"} backend run`,
+        createdAt: payload.created_at || new Date().toISOString(),
+        userStatistics,
+        artistExposures,
+        artistLanguageMatching,
+        userCountryTrainProportions,
+        userGenderTrainProportions,
+        runs,
+        parameters: payload.parameters || {}
+      }]
+    };
+  }
+
   async function loadSampleExperiment() {
     const dataset = runtimeConfig.sampleDataset || runtimeConfig.defaults.dataset || "babyLFM5k";
     const root = `./data/${dataset}`;
@@ -171,11 +229,15 @@
 
   function normalizeExperiment(payload, fallbackDataset) {
     if (!payload) return null;
-    if (payload.results) return normalizeExperiment(payload.results, payload.parameters?.dataset || fallbackDataset);
+    if (payload.results) return normalizeExperiment({ ...payload.results, parameters: payload.parameters, created_at: payload.created_at, job_id: payload.job_id }, payload.parameters?.dataset || fallbackDataset);
     if (payload.result) return normalizeExperiment(payload.result, payload.parameters?.dataset || payload.dataset || fallbackDataset);
     if (payload.data) return normalizeExperiment(payload.data, payload.parameters?.dataset || payload.dataset || fallbackDataset);
     if (payload.output) return normalizeExperiment(payload.output, payload.parameters?.dataset || payload.dataset || fallbackDataset);
     if (payload.experiment) return normalizeExperiment(payload.experiment, payload.parameters?.dataset || payload.dataset || fallbackDataset);
+    if (payload.files) {
+      const parsed = parseBackendFilesPayload(payload, fallbackDataset);
+      if (parsed) return parsed;
+    }
     if (payload.models) return { source: "api", ...payload };
     if (payload.demographics && payload.tracks && payload.trainingInteractions && payload.runs) {
       return {
@@ -263,7 +325,7 @@
       options.onStatus?.(payload);
       if (payload.status === "completed") {
         logBackendPayload(`completed job ${jobId}`, payload);
-        const experiment = normalizeExperiment(payload.results || payload, request.dataset);
+        const experiment = normalizeExperiment(payload, request.dataset);
         logBackendPayload(`normalized job ${jobId}`, experiment);
         if (!experiment?.models?.length) throw new Error("Run completed but returned no model data.");
         return experiment;
@@ -318,21 +380,32 @@
       model: payload.model || runtimeConfig.defaults.model,
       choice_model: payload.choice_model || runtimeConfig.defaults.choice_model,
       config: payload.config || runtimeConfig.defaults.config,
-      artists_to_exclude: payload.artists_to_exclude ?? runtimeConfig.defaults.artists_to_exclude
+      artists_to_exclude: payload.artists_to_exclude ?? runtimeConfig.defaults.artists_to_exclude,
+      pp: Boolean(payload.pp),
+      pp_dimension: payload.pp_dimension || runtimeConfig.defaults.pp_dimension || "country",
+      pp_l: Number(payload.pp_l ?? runtimeConfig.defaults.pp_l ?? 0),
+      pp_target_distribution: payload.pp_target_distribution || runtimeConfig.defaults.pp_target_distribution || "interactions",
+      pp_seed: Number(payload.pp_seed ?? runtimeConfig.defaults.pp_seed ?? 42)
     };
     const includeArtists = payload.artists_to_include ?? runtimeConfig.defaults.artists_to_include;
     if (Array.isArray(includeArtists) && includeArtists.length) request.artists_to_include = includeArtists;
     const url = endpointUrl("runLoop");
+    const postDictionary = JSON.parse(JSON.stringify(request));
+    const postBody = JSON.stringify(postDictionary);
+    window.__VAIFAIR_LAST_POST_DICTIONARY__ = postDictionary;
+    window.__VAIFAIR_LAST_POST_BODY__ = postBody;
     console.groupCollapsed("[VAIFAIR backend] POST /runs request");
     console.log("url", url);
-    console.log("request", request);
+    console.log("POST dictionary", postDictionary);
+    console.log("POST dictionary JSON", JSON.stringify(postDictionary, null, 2));
+    console.log("fetch body", postBody);
     console.groupEnd();
     let response;
     try {
       response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(request)
+        body: postBody
       });
     } catch (error) {
       throw new Error(`Could not send POST request to ${url}. If the backend received it but the browser blocks the response, enable CORS for ${window.location.origin}. Original error: ${error.message}`);
