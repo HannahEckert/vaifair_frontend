@@ -824,6 +824,8 @@ function prepareAggregatedModel(rawModel) {
 
   const artistExposureByRun = new Map();
   const runIds = [];
+  const useReferenceExposureColumns = !rawModel.__artistExposureStatsFromReference;
+  const useReferenceIterationStats = !rawModel.__userStatisticsFromReference;
   rawArray(rawModel.runs || rawModel.iterations).forEach((run, runIndex) => {
     const iteration = num(run.iteration ?? run.run ?? runIndex + 1);
     runIds.push(iteration);
@@ -833,7 +835,7 @@ function prepareAggregatedModel(rawModel) {
 
     artistCatalog.forEach((artist, artistName) => {
       const exposureRow = artistExposureStats.get(artistName) || {};
-      const exposure = num(exposureRow[`iteration_${iteration}_exposure`]);
+      const exposure = useReferenceExposureColumns ? num(exposureRow[`iteration_${iteration}_exposure`]) : 0;
       if (exposure <= 0 && !artist.trainingPopularity) return;
       artistExposure.set(artistName, {
         ...artist,
@@ -896,12 +898,12 @@ function prepareAggregatedModel(rawModel) {
       const normalizedCountry = normalizeDist(recCountry);
       user.runs.set(iteration, {
         iteration,
-        ndcg: num(stats[`iteration_${iteration}_ndcg@10`], null),
+        ndcg: useReferenceIterationStats ? num(stats[`iteration_${iteration}_ndcg@10`], null) : null,
         recGender: normalizedGender,
         recCountry: normalizedCountry,
         drift: (l1(normalizedGender, user.trainGender) + l1(normalizedCountry, user.trainCountry)) / 2,
         diversity: entropy(normalizedCountry),
-        popularity: num(stats[`iteration_${iteration}_average_pop`], d3.sum(recPopularity) / Math.max(1, rows.length)),
+        popularity: useReferenceIterationStats ? num(stats[`iteration_${iteration}_average_pop`], d3.sum(recPopularity) / Math.max(1, rows.length)) : d3.sum(recPopularity) / Math.max(1, rows.length),
         topItems
       });
     });
@@ -1105,11 +1107,35 @@ function hydrateModelWithReference(rawModel, referenceModel) {
   const hydrated = { ...referenceModel, ...rawModel };
   if (rawModel.runs == null && rawModel.iterations != null) hydrated.runs = rawModel.iterations;
   staticKeys.forEach((key) => {
-    if (rawModel[key] == null && referenceModel[key] != null) hydrated[key] = referenceModel[key];
+    if (rawModel[key] == null && referenceModel[key] != null) {
+      hydrated[key] = referenceModel[key];
+      if (key === "artistExposures" || key === "artist_exposures") hydrated.__artistExposureStatsFromReference = true;
+      if (key === "userStatistics" || key === "user_statistics") hydrated.__userStatisticsFromReference = true;
+    }
   });
   hydrated.id = rawModel.id || rawModel.label || rawModel.model || `model-${Date.now()}`;
   hydrated.label = rawModel.label || rawModel.runName || rawModel.id || referenceModel.label;
   return hydrated;
+}
+
+function logPreparedModel(rawModel, model) {
+  console.groupCollapsed(`[VAIFAIR data] prepared model ${model.runName || model.label || model.id}`);
+  console.log("raw keys", Object.keys(rawModel || {}));
+  console.log("raw run count", rawArray(rawModel?.runs || rawModel?.iterations).length);
+  console.log("prepared", {
+    id: model.id,
+    backendId: model.backendId,
+    runIds: model.runIds,
+    creators: model.artists?.length || 0,
+    users: model.users?.length || 0,
+    exposureRowsByIteration: Object.fromEntries((model.runIds || []).map((iteration) => [
+      iteration,
+      model.artistExposureByRun?.get(iteration)?.filter((row) => num(row.exposure) > 0).length || 0
+    ])),
+    hydratedArtistExposureStats: Boolean(rawModel?.__artistExposureStatsFromReference),
+    hydratedUserStatistics: Boolean(rawModel?.__userStatisticsFromReference)
+  });
+  console.groupEnd();
 }
 
 function prepareModels(rawModels) {
@@ -1125,7 +1151,7 @@ function prepareModels(rawModels) {
     seenIds.set(baseId, count);
     const uniqueId = count === 1 ? baseId : `${baseId}-${count}`;
     const runName = index === 0 ? "Initial" : (rawModel.runName || rawModel.label || rawModel.id || `Model run ${index + 1}`);
-    return {
+    const prepared = {
       ...model,
       backendId,
       id: uniqueId,
@@ -1133,6 +1159,8 @@ function prepareModels(rawModels) {
       runIndex: index + 1,
       loadedAt: rawModel.loadedAt || new Date().toISOString()
     };
+    logPreparedModel(rawModel, prepared);
+    return prepared;
   });
 }
 

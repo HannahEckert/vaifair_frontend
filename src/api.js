@@ -199,6 +199,57 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+  function arrayLength(value) {
+    return Array.isArray(value) ? value.length : 0;
+  }
+
+  function summarizeRun(run) {
+    if (!run || typeof run !== "object") return run;
+    return {
+      keys: Object.keys(run),
+      iteration: run.iteration ?? run.run,
+      accepted: arrayLength(run.accepted || run.accepted_songs),
+      topK: arrayLength(run.topK || run.top_k || run.recommendations),
+      ndcg: arrayLength(run.ndcg || run.ndcg_per_user)
+    };
+  }
+
+  function summarizeModel(model) {
+    if (!model || typeof model !== "object") return model;
+    const runs = model.runs || model.iterations || [];
+    return {
+      keys: Object.keys(model),
+      id: model.id,
+      label: model.label,
+      tracks: arrayLength(model.tracks || model.items),
+      demographics: arrayLength(model.demographics || model.users),
+      artistExposures: arrayLength(model.artistExposures || model.artist_exposures),
+      userStatistics: arrayLength(model.userStatistics || model.user_statistics),
+      runs: arrayLength(runs),
+      firstRun: summarizeRun(runs[0])
+    };
+  }
+
+  function summarizeExperimentPayload(payload) {
+    if (!payload || typeof payload !== "object") return payload;
+    const models = payload.models || (payload.results?.models) || (payload.result?.models) || [];
+    return {
+      keys: Object.keys(payload),
+      status: payload.status,
+      job_id: payload.job_id,
+      dataset: payload.dataset || payload.parameters?.dataset,
+      models: arrayLength(models),
+      firstModel: summarizeModel(models[0] || payload)
+    };
+  }
+
+  function logBackendPayload(label, payload) {
+    console.groupCollapsed(`[VAIFAIR backend] ${label}`);
+    console.log("summary", summarizeExperimentPayload(payload));
+    console.log("raw", payload);
+    console.groupEnd();
+  }
+
   async function pollRun(job, request, options = {}) {
     const jobId = job.job_id;
     if (!jobId) return normalizeExperiment(job, request.dataset);
@@ -211,7 +262,9 @@
       if (!response.ok) throw new Error(payload?.detail || payload?.error || `Run status failed (${response.status})`);
       options.onStatus?.(payload);
       if (payload.status === "completed") {
+        logBackendPayload(`completed job ${jobId}`, payload);
         const experiment = normalizeExperiment(payload.results || payload, request.dataset);
+        logBackendPayload(`normalized job ${jobId}`, experiment);
         if (!experiment?.models?.length) throw new Error("Run completed but returned no model data.");
         return experiment;
       }
@@ -270,6 +323,10 @@
     const includeArtists = payload.artists_to_include ?? runtimeConfig.defaults.artists_to_include;
     if (Array.isArray(includeArtists) && includeArtists.length) request.artists_to_include = includeArtists;
     const url = endpointUrl("runLoop");
+    console.groupCollapsed("[VAIFAIR backend] POST /runs request");
+    console.log("url", url);
+    console.log("request", request);
+    console.groupEnd();
     let response;
     try {
       response = await fetch(url, {
@@ -282,8 +339,11 @@
     }
     if (!response.ok) throw new Error(await responseError(response, "Run request failed"));
     const responsePayload = await response.json();
+    logBackendPayload("initial POST response", responsePayload);
     if (responsePayload.job_id || responsePayload.status_url) return pollRun(responsePayload, request, options);
-    return normalizeExperiment(responsePayload, request.dataset);
+    const experiment = normalizeExperiment(responsePayload, request.dataset);
+    logBackendPayload("normalized immediate response", experiment);
+    return experiment;
   }
 
   window.VistaApi = { loadConfig, loadExperiment, runLoop, touchBackend };
