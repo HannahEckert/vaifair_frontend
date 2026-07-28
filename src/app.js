@@ -1,4 +1,4 @@
-const state = {
+﻿const state = {
   experiment: null,
   models: [],
   activeModelId: null,
@@ -83,7 +83,6 @@ const els = {
   runLoop: document.querySelector("#runLoopButton"),
   backendDiagnostic: document.querySelector("#backendDiagnostic"),
   activeSummary: document.querySelector("#activeSummary"),
-  compare: document.querySelector("#compareButton"),
   groupName: document.querySelector("#groupNameInput"),
   groupGender: document.querySelector("#groupGenderSelect"),
   groupPopularity: document.querySelector("#groupPopularitySelect"),
@@ -96,9 +95,7 @@ const els = {
   groupAgeMax: document.querySelector("#groupAgeMaxInput"),
   addGroup: document.querySelector("#addGroupButton"),
   addBrushedGroup: document.querySelector("#addBrushedGroupButton"),
-  selectedArtistsStatus: document.querySelector("#selectedArtistsStatus"),
-  clearArtistSelection: document.querySelector("#clearArtistSelectionButton"),
-  groupList: document.querySelector("#groupList"),
+groupList: document.querySelector("#groupList"),
   userGroupName: document.querySelector("#userGroupNameInput"),
   userGroupGender: document.querySelector("#userGroupGenderSelect"),
   userGroupPattern: document.querySelector("#userGroupPatternSelect"),
@@ -146,22 +143,22 @@ const tourSteps = [
   {
     selector: ".brand",
     title: "VAIFAIR overview",
-    body: "VAIFAIR supports visual analysis of artist representativeness in babyLFM5k recommender experiments. It compares recommendation exposure with catalog or training target proportions, then links artist-side bias to user-cohort effects."
+    body: "VAIFAIR supports visual analysis of creator representativeness in babyLFM5k recommender experiments. It compares recommendation exposure with catalog or training target proportions, then links creator-side bias to user-cohort effects."
   },
   {
     selector: ".model-tabs",
     title: "Model state and focus",
-    body: "Each tab represents one model run. The tab records the currently focused artist group, selected iteration, artist count, and observed exposure-bias gap."
+    body: "Each tab represents one model run. The tab records the currently focused creator group, selected iteration, creator count, and observed exposure-bias gap."
   },
   {
     selectors: [".artist-band-panel", ".artist-workspace"],
-    title: "Artist-side analysis band",
-    body: "The upper band supports the investigation of exposure bias and intersectionality among artists. It combines artist-group construction with linked views for representativeness, exposure, and temporal bias development."
+    title: "Creator-side analysis band",
+    body: "The upper band supports the investigation of exposure bias and intersectionality among creators. It combines creator-group construction with linked views for representativeness, exposure, and temporal bias development."
   },
   {
     selector: ".artist-band-panel",
-    title: "Define artist groups",
-    body: "Construct analytical artist groups from gender, country, or selected individual artists. The assigned color encodes artist-group identity consistently across the artist-side views."
+    title: "Define creator groups",
+    body: "Construct analytical creator groups from gender, country, or selected individual creators. The assigned color encodes creator-group identity consistently across the creator-side views."
   },
   {
     selector: ".group-map",
@@ -170,43 +167,43 @@ const tourSteps = [
   },
   {
     selector: ".provider-overview",
-    title: "Inspect artist-level exposure",
-    body: "The exposure field relates recommendation exposure to training popularity at the artist level. Click an artist to create a focused group, or hold Shift to add artists to the active group."
+    title: "Inspect creator-level exposure",
+    body: "The exposure field relates recommendation exposure to training popularity at the creator level. Click a creator to create a focused group, or hold Shift to add creators to the active group."
   },
   {
     selector: ".group-trajectory",
     title: "Trace bias over iterations",
-    body: "The evolution view shows how artist-group exposure bias changes across iterations. Selecting an iteration updates all linked views to the corresponding model state."
+    body: "The evolution view shows how creator-group exposure bias changes across iterations. Selecting an iteration updates all linked views to the corresponding model state."
   },
   {
     selectors: [".user-band-panel", ".user-workspace"],
     title: "User-side dependency band",
-    body: "The lower band examines how exposure bias depends on user cohorts. Its views are conditioned on the previously defined artist groups, making user-side consequences of artist representativeness visible."
+    body: "The lower band examines how exposure bias depends on user cohorts. Its views are conditioned on the previously defined creator groups, making user-side consequences of creator representativeness visible."
   },
   {
     selector: ".user-band-panel",
     title: "Define user cohorts",
-    body: "User groups are specified independently from artist groups. Pattern encodings distinguish user cohorts while preserving color for artist-group identity."
+    body: "User groups are specified independently from creator groups. Pattern encodings distinguish user cohorts while preserving color for creator-group identity."
   },
   {
     selector: ".user-artist-bars",
-    title: "Relate artist and user groups",
-    body: "This matrix compares all created artist groups against all user cohorts. Mark size encodes the share of recommendation exposure directed toward the selected artist group."
+    title: "Relate creator and user groups",
+    body: "This matrix compares all created creator groups against all user cohorts. Mark size encodes the share of recommendation exposure directed toward the selected creator group."
   },
   {
     selector: ".user-artist-outcome",
     title: "Relate exposure and outcome",
-    body: "This view links selected-artist exposure to recommendation quality. It supports assessing whether representativeness differences coincide with user-side performance changes."
+    body: "This view links selected-creator exposure to recommendation quality. It supports assessing whether representativeness differences coincide with user-side performance changes."
   },
   {
     selector: ".user-artist-evolution",
     title: "Evaluate user-side dynamics",
-    body: "The lower evolution view tracks selected-artist exposure for user cohorts across iterations, making temporal differences between cohorts visible."
+    body: "The lower evolution view tracks selected-creator exposure for user cohorts across iterations, making temporal differences between cohorts visible."
   },
   {
     selector: ".model-tab-add",
     title: "Create an intervention run",
-    body: "Open Run Control from the plus tab to configure an intervention and request a new model run. Existing artist and user group definitions remain available for subsequent comparison."
+    body: "Open Run Control from the plus tab to configure an intervention and request a new model run. Existing creator and user group definitions remain available for subsequent comparison."
   }
 ];
 
@@ -451,7 +448,7 @@ function updateRangeLabels() {
 }
 
 function resetArtistGroups() {
-  state.groups = [{ id: "all", name: "All artists", color: colors.avg, gender: "any", countries: [], continent: "any", language: "", popularity: "any", ageMin: null, ageMax: null }];
+  state.groups = [{ id: "all", name: "All creators", color: colors.avg, gender: "any", countries: [], continent: "any", language: "", popularity: "any", ageMin: null, ageMax: null }];
   state.focusGroupId = "all";
 }
 
@@ -525,7 +522,7 @@ function openArtistContextMenu(event, artists) {
   if (!els.artistContextMenu) return;
   const list = [...new Set(artists.filter(Boolean))];
   if (!list.length) return;
-  const label = list.length === 1 ? list[0] : `${list.length} artists`;
+  const label = list.length === 1 ? list[0] : `${list.length} creators`;
   els.artistContextMenu.innerHTML = `
     <button type="button" data-context-action="exclude">Exclude ${label}</button>
   `;
@@ -633,19 +630,19 @@ function compareAtlasCountries(a, b) {
 
 const atlasDimensions = {
   country: {
-    label: "artist country",
+    label: "creator country",
     value: (artist) => String(artist.country || "unknown").toUpperCase(),
     format: (value) => countryNames[value] || value,
     order: (a, b) => d3.ascending(countryNames[a] || a, countryNames[b] || b)
   },
   region: {
-    label: "artist region",
+    label: "creator region",
     value: (artist) => countryRegions[String(artist.country || "").toUpperCase()] || "Other regions",
     format: (value) => value,
     order: d3.ascending
   },
   gender: {
-    label: "artist gender",
+    label: "creator gender",
     value: (artist) => genderCode(artist.gender),
     format: genderLabel,
     order: (a, b) => {
@@ -660,7 +657,7 @@ const atlasDimensions = {
     order: bandOrder
   },
   language: {
-    label: "artist language",
+    label: "creator language",
     value: (artist) => String(artist.language || "unknown").toLowerCase(),
     format: (value) => value || "unknown",
     order: d3.ascending
@@ -711,7 +708,7 @@ function normalizeTrackRow(track) {
   return {
     ...track,
     track_id: cleanId(track.track_id ?? track.item_id),
-    artist: track.artist || "unknown artist",
+    artist: track.artist || "unknown creator",
     title: track.title || track.track_title || track.item_title || "",
     country: String(track.country || "unknown").toUpperCase(),
     gender: track.gender || "unknown"
@@ -750,9 +747,9 @@ function prepareAggregatedModel(rawModel) {
   const trackRows = rawArray(rawModel.tracks || rawModel.items).map(normalizeTrackRow);
   const tracks = new Map(trackRows.map((track) => [track.track_id, track]));
   const artistLanguages = new Map(rawArray(rawModel.artistLanguageMatching || rawModel.artist_language_matching)
-    .map((row) => [row.artist || "unknown artist", String(row.language || row.lang || "").trim().toLowerCase()]));
+    .map((row) => [row.artist || "unknown creator", String(row.language || row.lang || "").trim().toLowerCase()]));
   const artistExposureStats = new Map(rawArray(rawModel.artistExposures || rawModel.artist_exposures)
-    .map((row) => [row.artist || "unknown artist", row]));
+    .map((row) => [row.artist || "unknown creator", row]));
   const artistCatalog = new Map();
   trackRows.forEach((track) => {
     if (!artistCatalog.has(track.artist)) {
@@ -855,7 +852,7 @@ function prepareAggregatedModel(rawModel) {
       const recCountry = {};
       const recPopularity = [];
       const topItems = rows.map((row) => {
-        const artistName = row.artist || "unknown artist";
+        const artistName = row.artist || "unknown creator";
         const fallback = {
           country: row.artist_country,
           artist_country: row.artist_country,
@@ -958,7 +955,7 @@ function prepareModel(rawModel) {
   const averageTrainPopularityAllItems = d3.mean([...tracks.keys()], (trackId) => num(itemCounts.get(trackId)) / totalInteractions) || 0;
   const artistCatalog = new Map();
   tracks.forEach((track) => {
-    const key = track.artist || "unknown artist";
+    const key = track.artist || "unknown creator";
     if (!artistCatalog.has(key)) {
       artistCatalog.set(key, {
         artist: key,
@@ -1077,12 +1074,22 @@ function prepareModel(rawModel) {
 }
 
 function prepareModels(rawModels) {
+  const seenIds = new Map();
   return rawArray(rawModels).map((rawModel, index) => {
     const model = prepareModel(rawModel);
+    const backendId = rawModel.id || rawModel.label || model.id || model.label || `model-${index + 1}`;
+    const baseId = cleanId(backendId || `model-${index + 1}`) || `model-${index + 1}`;
+    const count = (seenIds.get(baseId) || 0) + 1;
+    seenIds.set(baseId, count);
+    const uniqueId = count === 1 ? baseId : `${baseId}-${count}`;
+    const runName = index === 0 ? "Initial" : (rawModel.runName || rawModel.label || rawModel.id || `Model run ${index + 1}`);
     return {
       ...model,
-      runName: index === 0 ? "Initial" : (rawModel.label || rawModel.id || `Model run ${index + 1}`),
-      runIndex: index + 1
+      backendId,
+      id: uniqueId,
+      runName,
+      runIndex: index + 1,
+      loadedAt: rawModel.loadedAt || new Date().toISOString()
     };
   });
 }
@@ -1188,12 +1195,7 @@ function artistRowsForGroup(model, group) {
   return (model.artists || []).filter((artist) => providerMatchesGroup(group, artist));
 }
 
-function updateSelectedArtistsStatus() {
-  if (!els.selectedArtistsStatus) return;
-  const count = state.selectedArtistKeys.size;
-  els.selectedArtistsStatus.textContent = `${d3.format(",")(count)} selected artist${count === 1 ? "" : "s"}`;
-  if (els.clearArtistSelection) els.clearArtistSelection.hidden = count === 0;
-}
+function updateSelectedArtistsStatus() {}
 
 function setSelectedArtists(artists, append = false) {
   if (!append) state.selectedArtistKeys.clear();
@@ -1228,8 +1230,8 @@ function createArtistGroupFromSelection(artists, appendToFocusedGroup = false) {
     group = {
       id,
       name: appendToFocusedGroup
-        ? `Artist group ${state.groups.length}`
-        : (names.length === 1 ? firstName : (els.groupName.value.trim() || `Window artist group ${state.groups.length}`)),
+        ? `Creator group ${state.groups.length}`
+        : (names.length === 1 ? firstName : (els.groupName.value.trim() || `Window creator group ${state.groups.length}`)),
       color: els.groupColor.value || palette[state.groups.length % palette.length],
       gender: "any",
       countries: [],
@@ -1580,12 +1582,12 @@ function focusUserGroup() {
 }
 
 function modelTabMeta(model) {
-  if (model?.pending) return `${model.status || "queued"} | waiting for backend`;
+  if (model?.pending) return `${model.status || "queued"} | waiting`;
   const group = focusGroup();
-  if (!model || !group) return "";
+  if (!model || !group) return "not loaded";
   const iteration = model.runIds.includes(state.selectedIteration) ? state.selectedIteration : latestIteration(model);
   const metric = artistRepresentationMetric(model, group, iteration);
-  return `${biasTickFormat(targetGap(metric))} exposure bias`;
+  return `${model.runIds.length} iterations | ${d3.format(",")(model.artists?.length || 0)} creators | ${biasTickFormat(targetGap(metric))}`;
 }
 
 function modelTabGlyph() {
@@ -1735,10 +1737,6 @@ function updateModelControls() {
       renderAll();
     });
   });
-  els.compare.disabled = completedModels().length < 2;
-  els.compare.textContent = state.compare ? "Single model view" : "Compare models";
-  els.compare.classList.toggle("is-active", state.compare);
-  els.compare.style.display = completedModels().length < 2 ? "none" : "";
   if (els.runControlDrawer) {
     els.runControlDrawer.classList.toggle("is-open", state.runControlOpen);
     els.runControlDrawer.setAttribute("aria-hidden", state.runControlOpen ? "false" : "true");
@@ -1785,12 +1783,12 @@ function renderGroupControls() {
 }
 
 function groupLabel(group) {
-  if (group.id === "all") return "all artists reference";
-  if (group.artistNames?.length) return `${d3.format(",")(group.artistNames.length)} selected artists`;
+  if (group.id === "all") return "all creators reference";
+  if (group.artistNames?.length) return `${d3.format(",")(group.artistNames.length)} selected creators`;
   const bits = [];
   if (group.gender !== "any") bits.push(genderLabel(group.gender));
   if (group.countries.length) bits.push(group.countries.join(", "));
-  return bits.join(" / ") || "all artist filters open";
+  return bits.join(" / ") || "all creator filters open";
 }
 
 function userGroupLabel(group) {
@@ -1921,7 +1919,7 @@ function updateActiveSummary() {
   }
   const iteration = latestIteration(model);
   const metric = artistRepresentationMetric(model, artistGroup, iteration);
-  els.activeSummary.textContent = `${model.runName || model.label || model.id} | iter ${iteration} | ${artistGroup.name} (${metric.artists} artists) | ${userGroup.name} | ${biasTickFormat(targetGap(metric))} exposure bias`;
+  els.activeSummary.textContent = `${model.runName || model.label || model.id} loaded: ${model.runIds.length} iterations, ${d3.format(",")(model.artists?.length || 0)} creators, ${d3.format(",")(model.users?.length || 0)} users | active iteration ${iteration} | ${artistGroup.name} (${metric.artists} creators) | ${userGroup.name} | ${biasTickFormat(targetGap(metric))} exposure bias`;
 }
 
 function panelExportName(panel) {
@@ -2479,7 +2477,7 @@ function renderProviderGlyphs() {
     ) || d3.descending(a.total, b.total))
     .slice(0, 24);
   if (!artists.length) {
-    document.querySelector("#providerGlyphs").innerHTML = `<div class="empty-state">No top-10 artists available for the current run.</div>`;
+    document.querySelector("#providerGlyphs").innerHTML = `<div class="empty-state">No top-10 creators available for the current run.</div>`;
     return;
   }
   const frame = chartFrame("#providerGlyphs", { top: 8, right: 10, bottom: 68, left: 76 });
@@ -2571,7 +2569,7 @@ function renderProviderGlyphs() {
     .attr("text-anchor", "middle")
     .attr("dominant-baseline", "central")
     .text((d) => d.match.rank);
-  addAxisLabels(frame, "artist in top-10 union", "group");
+  addAxisLabels(frame, "creator in top-10 union", "group");
   applyLinkedHover();
 }
 
@@ -2582,7 +2580,7 @@ function groupTopExposure(model, group, iteration, rankLimit = 10, mode = "artis
     (run?.topItems || []).forEach((item) => {
       if (!item.track || num(item.rank) > rankLimit) return;
       const title = item.track.title || `item ${item.track.track_id}`;
-      const artist = item.track.artist || "unknown artist";
+      const artist = item.track.artist || "unknown creator";
       const key = mode === "song" ? `${title} - ${artist}` : artist;
       if (!exposure.has(key)) {
         exposure.set(key, {
@@ -2613,7 +2611,7 @@ function renderSetOverlap() {
   const model = activeModel();
   const iteration = latestIteration(model);
   const mode = state.overlapMode || "artist";
-  const modeLabel = mode === "song" ? "song" : "artist";
+  const modeLabel = mode === "song" ? "song" : "creator";
   const groups = [state.groups[0], ...customGroups];
   const groupMaps = new Map(groups.map((group) => [group.id, groupTopExposure(model, group, iteration, 10, mode)]));
   const itemRows = new Map();
@@ -2944,7 +2942,7 @@ function renderArtistTrajectory() {
     .attr("stroke", colors.paper)
     .attr("stroke-width", 1.5)
     .on("mouseenter", (_, d) => setHoverGroup(d.group.id))
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.group.name}</strong><br>iteration ${d.iteration}<br>${d.artists} artists<br>target proportion ${pct(targetShare(d))}<br>recommendation exposure ${pct(d.recShare)}<br>${biasTickFormat(targetGap(d))} exposure bias`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.group.name}</strong><br>iteration ${d.iteration}<br>${d.artists} creators<br>target proportion ${pct(targetShare(d))}<br>recommendation exposure ${pct(d.recShare)}<br>${biasTickFormat(targetGap(d))} exposure bias`))
     .on("mouseleave", () => {
       hideTip();
       clearHover();
@@ -2978,7 +2976,7 @@ function renderArtistRepresentativenessAtlas() {
     rawCells = rawCells.filter((cell) => (cell.xKey !== "gender" || visibleGenderSet.has(cell.x)) && (cell.yKey !== "gender" || visibleGenderSet.has(cell.y)));
   }
   if (!rawCells.length) {
-    node.innerHTML = `<div class="empty-state">No artist distribution available for the selected dimensions.</div>`;
+    node.innerHTML = `<div class="empty-state">No creator distribution available for the selected dimensions.</div>`;
     return;
   }
   const xRows = [...d3.rollup(rawCells, (rows) => ({
@@ -2994,7 +2992,7 @@ function renderArtistRepresentativenessAtlas() {
     artists: d3.sum(rows, (row) => row.artists)
   }), (row) => row.x).values()].filter((row) => row.artists > 0);
   if (!xRows.length) {
-    node.innerHTML = `<div class="empty-state">No artist columns with catalog artists are available.</div>`;
+    node.innerHTML = `<div class="empty-state">No creator columns with catalog creators are available.</div>`;
     return;
   }
   xRows.forEach((row) => {
@@ -3027,7 +3025,7 @@ function renderArtistRepresentativenessAtlas() {
   const toggle = document.querySelector("#atlasGenderToggle");
   if (toggle) {
     toggle.hidden = !genderDimensionVisible || !availableExtendedGenders.length;
-    toggle.textContent = state.showExtendedArtistGenders ? "hide extra genders" : "show more genders";
+    toggle.textContent = state.showExtendedArtistGenders ? "hide extra variables" : "show all variables";
     toggle.setAttribute("aria-pressed", String(state.showExtendedArtistGenders));
   }
   if (els.atlasRelativeEncoding) {
@@ -3256,7 +3254,7 @@ function renderArtistRepresentativenessAtlas() {
       event.preventDefault();
       openArtistContextMenu(event, (d.artistRows || []).map((artist) => artist.artist));
     })
-    .on("mousemove", (event, d) => showTip(event, `<strong>${formatAtlasCellLabel(d)}</strong><br>${d.artists} artists, ${d.exposedArtists || 0} exposed<br>catalog ${pct(d.catalogShare)} / ${d3.format(",")(Math.round(d.catalogTracks))} tracks<br>training ${pct(d.trainingShare)} / ${d3.format(",")(Math.round(d.trainingCount))} interactions<br>recommendation ${pct(d.recShare)} / ${fmt(d.recExposure)} exposure<br>target ${state.targetDistribution}<br>absolute gap ${d3.format("+.1%")(d.gapTarget ?? targetGap(d))}<br>proportional gap ${d3.format("+.0%")(d.proportionalGap || 0)}<br>within-group SD ${d3.format(".2%")(d.gapStd || 0)}<br>artist gap range ${d3.format("+.1%")(d.gapMin || 0)} to ${d3.format("+.1%")(d.gapMax || 0)}${canCreateAtlasGroup(d) ? "<br><small>click to create artist group</small>" : ""}`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${formatAtlasCellLabel(d)}</strong><br>${d.artists} creators, ${d.exposedArtists || 0} exposed<br>catalog ${pct(d.catalogShare)} / ${d3.format(",")(Math.round(d.catalogTracks))} tracks<br>training ${pct(d.trainingShare)} / ${d3.format(",")(Math.round(d.trainingCount))} interactions<br>recommendation ${pct(d.recShare)} / ${fmt(d.recExposure)} exposure<br>target ${state.targetDistribution}<br>absolute gap ${d3.format("+.1%")(d.gapTarget ?? targetGap(d))}<br>proportional gap ${d3.format("+.0%")(d.proportionalGap || 0)}<br>within-group SD ${d3.format(".2%")(d.gapStd || 0)}<br>creator gap range ${d3.format("+.1%")(d.gapMin || 0)} to ${d3.format("+.1%")(d.gapMax || 0)}${canCreateAtlasGroup(d) ? "<br><small>click to create creator group</small>" : ""}`))
     .on("mouseleave", hideTip);
   nodes.append("rect")
     .attr("x", -x.bandwidth() / 2)
@@ -3304,7 +3302,7 @@ function renderArtistGapBars() {
   const data = groups.map((group) => artistRepresentationMetric(model, group, iteration)).filter((row) => row.artists);
   const node = document.querySelector("#groupBars");
   if (!custom.length) {
-    node.innerHTML = `<div class="empty-state">Click a country/gender cell in the artist matrix or create an artist group to see bias bars.</div>`;
+    node.innerHTML = `<div class="empty-state">Click a cell in the creator matrix or create a creator group to see bias bars.</div>`;
     return;
   }
   const frame = chartFrame("#groupBars", { top: 20, right: 18, bottom: 54, left: 72 });
@@ -3319,7 +3317,7 @@ function renderArtistGapBars() {
   frame.g.append("g").attr("class", "grid").call(d3.axisLeft(y).ticks(5).tickSize(-frame.innerWidth).tickFormat(""));
   frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(5).tickFormat(d3.format(".0%")));
   frame.g.append("g").attr("class", "axis").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x0).tickFormat((id) => data.find((d) => d.group.id === id)?.group.name || id));
-  addAxisLabels(frame, "artist group", "share");
+  addAxisLabels(frame, "creator group", "share");
   const rows = data.flatMap((groupRow) => metrics.map((metric) => ({ ...groupRow, metric, value: groupRow[metric.key] })));
   const fills = { catalogShare: "#aeb7b1", trainingShare: "#6f7b74", recShare: "#2f6f9f" };
   frame.g.selectAll("rect.share-bar").data(rows).join("rect")
@@ -3370,7 +3368,7 @@ function renderArtistBaselineBars() {
   frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(4).tickFormat(d3.format(".0%")));
   frame.g.append("g").attr("class", "axis artist-tick").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).tickSize(0))
     .selectAll("text").attr("text-anchor", "end").attr("dx", "-0.45em").attr("dy", "0.12em").attr("transform", "rotate(-58)");
-  addAxisLabels(frame, "largest artist intersections by recommendation exposure", "share");
+  addAxisLabels(frame, "largest creator intersections by recommendation exposure", "share");
   frame.g.selectAll("rect.baseline-bar").data(rows.flatMap((row) => metrics.map((metric) => ({ ...row, metric, value: row[metric.key] })))).join("rect")
     .attr("class", "baseline-bar")
     .attr("x", (d) => x(`${d.country}/${d.gender}`) + x1(d.metric.key))
@@ -3396,7 +3394,7 @@ function renderArtistGroupDetails() {
         <div><strong>${pct(metric.trainingShare)}</strong>training share</div>
         <div><strong>${pct(metric.recShare)}</strong>rec. exposure</div>
       </div>
-      <div><strong>${group.name}</strong>: ${metric.artists} artists, bias ${d3.format("+.1%")(targetGap(metric))}.</div>
+      <div><strong>${group.name}</strong>: ${metric.artists} creators, bias ${d3.format("+.1%")(targetGap(metric))}.</div>
     </div>
   `;
 }
@@ -3412,7 +3410,7 @@ function renderArtistExposureRank() {
     .slice(0, 18);
   const node = document.querySelector("#providerGlyphs");
   if (!rows.length) {
-    node.innerHTML = `<div class="empty-state">No recommendation exposure for the selected artist group.</div>`;
+    node.innerHTML = `<div class="empty-state">No recommendation exposure for the selected creator group.</div>`;
     return;
   }
   const frame = chartFrame("#providerGlyphs", { top: 18, right: 20, bottom: 58, left: 108 });
@@ -3421,7 +3419,7 @@ function renderArtistExposureRank() {
   frame.g.append("g").attr("class", "grid").call(d3.axisBottom(x).ticks(4).tickSize(frame.innerHeight).tickFormat(""));
   frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).tickSize(0).tickFormat((label) => label.length > 17 ? `${label.slice(0, 16)}.` : label));
   frame.g.append("g").attr("class", "axis").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).ticks(4));
-  addAxisLabels(frame, "recommendation exposure", "artist");
+  addAxisLabels(frame, "recommendation exposure", "creator");
   frame.g.selectAll("rect.artist-rank").data(rows).join("rect")
     .attr("class", "artist-rank")
     .attr("data-linked", "true")
@@ -3452,7 +3450,7 @@ function userRelationRows(model, iteration = latestIteration(model)) {
 
 function renderFocusedArtistGroupPrompt(selector) {
   const node = document.querySelector(selector);
-  if (node) node.innerHTML = `<div class="empty-state">Select or create an artist group above to inspect its exposure across user groups.</div>`;
+  if (node) node.innerHTML = `<div class="empty-state">Select or create a creator group above to inspect its exposure across user groups.</div>`;
 }
 
 function pairwiseArtistUserRows(model, iteration = latestIteration(model)) {
@@ -3475,7 +3473,7 @@ function renderUserArtistExposureBars() {
   const artistGroups = state.groups.filter((group) => artistRowsForGroup(model, group).length > 0);
   const userGroups = state.userGroups.filter((group) => rowsForUserGroup(model, group).length > 0);
   if (!rows.length) {
-    node.innerHTML = `<div class="empty-state">Create artist and user groups to compare exposure between cohorts.</div>`;
+    node.innerHTML = `<div class="empty-state">Create creator and user groups to compare exposure between cohorts.</div>`;
     return;
   }
   const frame = squareChartFrame("#userArtistExposureChart", { top: 26, right: 14, bottom: 72, left: 84 });
@@ -3500,7 +3498,7 @@ function renderUserArtistExposureBars() {
     .attr("dx", "-0.35em")
     .attr("dy", "0.15em")
     .attr("transform", "rotate(-48)");
-  addAxisLabels(frame, "artist groups", "user groups");
+  addAxisLabels(frame, "creator groups", "user groups");
 
   const cells = frame.g.selectAll("g.user-artist-cell").data(rows).join("g")
     .attr("class", "user-artist-cell")
@@ -3696,7 +3694,7 @@ function renderUserArtistEvolution() {
     .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
     .on("mousemove", (event, d) => {
       const last = d.values[d.values.length - 1];
-      showTip(event, `<strong>${d.userGroup.name}</strong><br>Artist group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${last.users} users; target ${pct(last.targetShare)}<br>Latest iteration: ${last.iteration}<br>${biasTickFormat(last.exposureBias)} exposure bias<br>${pct(last.exposureShare)} cumulative exposure`);
+      showTip(event, `<strong>${d.userGroup.name}</strong><br>Creator group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${last.users} users; target ${pct(last.targetShare)}<br>Latest iteration: ${last.iteration}<br>${biasTickFormat(last.exposureBias)} exposure bias<br>${pct(last.exposureShare)} cumulative exposure`);
     })
     .on("mouseleave", () => {
       hideTip();
@@ -3725,7 +3723,7 @@ function renderUserArtistEvolution() {
       renderAll();
     })
     .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.userGroup.name}</strong><br>Artist group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${d.users} users; target ${pct(d.targetShare)}<br>Iteration: ${d.iteration}<br>${biasTickFormat(d.exposureBias)} exposure bias<br>${pct(d.exposureShare)} cumulative exposure`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.userGroup.name}</strong><br>Creator group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${d.users} users; target ${pct(d.targetShare)}<br>Iteration: ${d.iteration}<br>${biasTickFormat(d.exposureBias)} exposure bias<br>${pct(d.exposureShare)} cumulative exposure`))
     .on("mouseleave", () => {
       hideTip();
       clearHover();
@@ -4015,11 +4013,6 @@ els.dataset.addEventListener("change", async () => {
   checkBackendReady();
 });
 
-els.compare.addEventListener("click", () => {
-  state.compare = !state.compare;
-  renderAll();
-});
-
 els.closeRunControl?.addEventListener("click", () => {
   state.runControlOpen = false;
   renderAll();
@@ -4050,10 +4043,6 @@ window.addEventListener("keydown", (event) => {
 els.addGroup.addEventListener("click", addGroupFromControls);
 els.addUserGroup?.addEventListener("click", addUserGroupFromControls);
 els.addBrushedGroup?.addEventListener("click", addBrushedGroupFromSketch);
-els.clearArtistSelection?.addEventListener("click", () => {
-  state.selectedArtistKeys.clear();
-  renderAll();
-});
 els.artistsExclude?.addEventListener("change", () => {
   state.excludedArtists = parseArtistList(els.artistsExclude.value);
   syncArtistRunLists();
@@ -4134,18 +4123,17 @@ els.runLoop.addEventListener("click", async () => {
       }
     });
     if (payload.models) {
-      const returnedIds = new Set(payload.models.map((model) => model.id || model.label));
-      const existingIds = new Set((state.experiment?.models || []).map((model) => model.id || model.label));
-      const isSingleNewModel = payload.models.length === 1 && !existingIds.has([...returnedIds][0]);
-      state.experiment = isSingleNewModel
-        ? { ...payload, models: [...state.experiment.models, payload.models[0]] }
+      const previousModels = rawArray(state.experiment?.models);
+      state.experiment = payload.models.length === 1
+        ? { ...payload, models: [...previousModels, { ...payload.models[0], loadedAt: new Date().toISOString() }] }
         : payload;
     } else {
       state.experiment = await VistaApi.loadExperiment(els.dataset.value);
     }
     state.models = prepareModels(state.experiment.models);
     buildArtistLanguageOptions(state.models);
-    state.activeModelId = state.models[state.models.length - 1]?.id || state.activeModelId;
+    const completedAfterRun = completedModels();
+    state.activeModelId = completedAfterRun[completedAfterRun.length - 1]?.id || state.activeModelId;
     state.selectedIteration = null;
     state.selectedArtistKeys.clear();
     state.compare = false;
@@ -4179,3 +4167,6 @@ document.addEventListener("click", (event) => {
 boot().catch((error) => {
   document.body.innerHTML = `<pre style="padding:24px;color:#b35a4a">${error.stack || error.message}</pre>`;
 });
+
+
+

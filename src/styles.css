@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   color-scheme: light;
   --artist-band-height: clamp(490px, 55vh, 610px);
   --builder-panel-width: clamp(330px, 21vw, 420px);
@@ -63,11 +63,12 @@ select {
 .active-summary {
   align-self: center;
   min-width: 0;
-  max-width: 260px;
-  padding: 4px 7px;
-  border: 1px solid rgba(31, 37, 40, 0.12);
-  border-radius: 6px;
-  background: rgba(251, 252, 250, 0.58);
+  max-width: 520px;
+  padding: 3px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   color: var(--muted);
   font-size: 10px;
   font-weight: 720;
@@ -76,7 +77,6 @@ select {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
 .model-tabs {
   display: flex;
   align-items: end;
@@ -249,15 +249,6 @@ select {
 .model-tab-add:hover {
   background: #ffffff;
   border-color: rgba(31, 37, 40, 0.34);
-}
-
-.compare-top {
-  width: auto;
-  min-width: 132px;
-  flex: 0 0 auto;
-  padding: 0 12px;
-  align-self: center;
-  margin-left: 8px;
 }
 
 .size-key {
@@ -629,7 +620,6 @@ small {
 .group-panel > label,
 .group-panel > .control-grid,
 .group-panel > .selection-status,
-.group-panel > .selected-artists-status,
 .group-panel > .group-list {
   grid-column: 1 / -1;
 }
@@ -1286,28 +1276,6 @@ input[type="range"] {
   color: var(--muted);
   font-size: 9px;
   font-weight: 720;
-}
-
-.selected-artists-status {
-  display: inline-flex;
-  align-items: center;
-  justify-self: center;
-  gap: 5px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 9px;
-  font-weight: 720;
-  line-height: 1;
-}
-
-.selected-artists-status .tiny-button {
-  height: 14px;
-  padding: 0 5px;
-  font-size: 8px;
-  line-height: 1;
 }
 
 .compact-clear-button {
@@ -2063,3 +2031,6 @@ input[type="range"] {
     grid-column: auto;
   }
 }
+
+
+
