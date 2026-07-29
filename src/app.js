@@ -37,23 +37,45 @@
 const palette = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#785EF0"];
 const colors = { ink: "#1f2528", muted: "#667075", line: "#d8ddd7", avg: "#c3cac5", avgInk: "#77827b", pale: "#eef0ec", paper: "#fbfcfa", blue: "#2f6f9f", red: "#b35a4a" };
 const countryNames = {
-  AR: "Argentina", AT: "Austria", AU: "Australia", BA: "Bosnia and Herzegovina", BE: "Belgium",
-  BR: "Brazil", BY: "Belarus", CA: "Canada", CH: "Switzerland", CO: "Colombia", DE: "Germany",
-  DK: "Denmark", EE: "Estonia", ES: "Spain", FI: "Finland", FR: "France", IE: "Ireland",
-  IL: "Israel", IN: "India", IS: "Iceland", IT: "Italy", JM: "Jamaica", JP: "Japan",
-  KR: "South Korea", MC: "Monaco", MX: "Mexico", NG: "Nigeria", NL: "Netherlands",
-  NO: "Norway", NZ: "New Zealand", PL: "Poland", RO: "Romania", SE: "Sweden",
-  SN: "Senegal", UK: "United Kingdom", US: "United States", UY: "Uruguay", VE: "Venezuela",
-  ZA: "South Africa"
+  AM: "Armenia", AQ: "Antarctica", AR: "Argentina", AT: "Austria", AU: "Australia", AZ: "Azerbaijan",
+  BA: "Bosnia and Herzegovina", BB: "Barbados", BE: "Belgium", BG: "Bulgaria", BR: "Brazil",
+  BS: "Bahamas", BY: "Belarus", CA: "Canada", CH: "Switzerland", CL: "Chile", CN: "China",
+  CO: "Colombia", CR: "Costa Rica", CU: "Cuba", CV: "Cape Verde", CZ: "Czechia", DE: "Germany",
+  DK: "Denmark", DZ: "Algeria", EE: "Estonia", ES: "Spain", FI: "Finland", FR: "France",
+  GE: "Georgia", GH: "Ghana", GR: "Greece", HK: "Hong Kong", HR: "Croatia", HU: "Hungary",
+  ID: "Indonesia", IE: "Ireland", IL: "Israel", IN: "India", IR: "Iran", IS: "Iceland",
+  IT: "Italy", JM: "Jamaica", JP: "Japan", KE: "Kenya", KR: "South Korea", LT: "Lithuania",
+  LV: "Latvia", MC: "Monaco", MK: "North Macedonia", MT: "Malta", MX: "Mexico", MY: "Malaysia",
+  NG: "Nigeria", NL: "Netherlands", NO: "Norway", NP: "Nepal", NU: "Niue", NZ: "New Zealand",
+  OM: "Oman", PE: "Peru", PH: "Philippines", PL: "Poland", PS: "Palestine", PT: "Portugal",
+  PY: "Paraguay", RO: "Romania", RS: "Serbia", RU: "Russia", SE: "Sweden", SG: "Singapore",
+  SI: "Slovenia", SK: "Slovakia", SN: "Senegal", SV: "El Salvador", SY: "Syria", TR: "Turkey",
+  UA: "Ukraine", UK: "United Kingdom", US: "United States", UY: "Uruguay", UZ: "Uzbekistan",
+  VA: "Vatican City", VE: "Venezuela", VN: "Vietnam", ZA: "South Africa"
 };
-const countryAliases = { SP: "ES", SPAIN: "ES", ENGLAND: "UK", BRITAIN: "UK", USA: "US", AMERICA: "US" };
+const countryAliases = { SP: "ES", SPAIN: "ES", ENGLAND: "UK", BRITAIN: "UK", GB: "UK", GBR: "UK", USA: "US", AMERICA: "US" };
 const countryRegions = {
-  AR: "Americas", BR: "Americas", CA: "Americas", CO: "Americas", JM: "Americas", MX: "Americas", US: "Americas", UY: "Americas", VE: "Americas",
-  AT: "Europe", BA: "Europe", BE: "Europe", BY: "Europe", CH: "Europe", DE: "Europe", DK: "Europe", EE: "Europe", ES: "Europe", FI: "Europe", FR: "Europe", IE: "Europe", IS: "Europe", IT: "Europe", MC: "Europe", NL: "Europe", NO: "Europe", PL: "Europe", RO: "Europe", SE: "Europe", UK: "Europe",
-  IL: "Asia", IN: "Asia", JP: "Asia", KR: "Asia",
-  NG: "Africa", SN: "Africa", ZA: "Africa",
-  AU: "Oceania", NZ: "Oceania"
+  AR: "Americas", BB: "Americas", BR: "Americas", BS: "Americas", CA: "Americas", CL: "Americas", CO: "Americas", CR: "Americas", CU: "Americas", JM: "Americas", MX: "Americas", PE: "Americas", PY: "Americas", SV: "Americas", US: "Americas", UY: "Americas", VE: "Americas",
+  AT: "Europe", BA: "Europe", BE: "Europe", BG: "Europe", BY: "Europe", CH: "Europe", CZ: "Europe", DE: "Europe", DK: "Europe", EE: "Europe", ES: "Europe", FI: "Europe", FR: "Europe", GR: "Europe", HR: "Europe", HU: "Europe", IE: "Europe", IS: "Europe", IT: "Europe", LT: "Europe", LV: "Europe", MC: "Europe", MK: "Europe", MT: "Europe", NL: "Europe", NO: "Europe", PL: "Europe", PT: "Europe", RO: "Europe", RS: "Europe", RU: "Europe", SE: "Europe", SI: "Europe", SK: "Europe", UA: "Europe", UK: "Europe", VA: "Europe",
+  AM: "Asia", AZ: "Asia", CN: "Asia", GE: "Asia", HK: "Asia", ID: "Asia", IL: "Asia", IN: "Asia", IR: "Asia", JP: "Asia", KR: "Asia", MY: "Asia", NP: "Asia", OM: "Asia", PH: "Asia", PS: "Asia", SG: "Asia", SY: "Asia", TR: "Asia", UZ: "Asia", VN: "Asia",
+  CV: "Africa", DZ: "Africa", GH: "Africa", KE: "Africa", NG: "Africa", SN: "Africa", ZA: "Africa",
+  AU: "Oceania", NU: "Oceania", NZ: "Oceania",
+  AQ: "Other regions"
 };
+function countryCode(value) {
+  const code = String(value || "").trim().toUpperCase();
+  return countryAliases[code] || code;
+}
+
+function countryLabel(value) {
+  const code = countryCode(value);
+  if (!code || code === "UNKNOWN") return "unknown country";
+  return countryNames[code] || code;
+}
+
+function countryRegion(value) {
+  return countryRegions[countryCode(value)] || "Other regions";
+}
 const sketchAxes = [
   { key: "ndcg", label: "NDCG@10" },
   { key: "drift", label: "Recommendation drift" },
@@ -374,8 +396,8 @@ function buildCountryOptions(models) {
   });
   state.countryOptions = [...codes].filter(Boolean).sort().map((code) => ({
     code,
-    name: countryNames[code] || code,
-    search: `${code} ${countryNames[code] || ""}`.toUpperCase()
+    name: countryLabel(code),
+    search: `${code} ${countryLabel(code)}`.toUpperCase()
   }));
 }
 
@@ -626,7 +648,7 @@ function genderLabel(value) {
 }
 
 function countryGroupLabel(country, row = {}) {
-  if (state.atlasGrouping === "region") return countryRegions[country] || "Other regions";
+  if (state.atlasGrouping === "region") return countryRegion(country);
   if (state.atlasGrouping === "direction") {
     const gap = row.gapTarget ?? targetGap(row);
     if (gap < -0.002) return "under-exposed";
@@ -642,7 +664,7 @@ function compareAtlasCountries(a, b) {
   if (state.atlasOrder === "over") return d3.descending(a[gapKey], b[gapKey]) || d3.ascending(a.country, b.country);
   if (state.atlasOrder === "exposure") return d3.descending(a.recShare, b.recShare) || d3.ascending(a.country, b.country);
   if (state.atlasOrder === "artists") return d3.descending(a.artists, b.artists) || d3.ascending(a.country, b.country);
-  if (state.atlasOrder === "name") return d3.ascending(countryNames[a.country] || a.country, countryNames[b.country] || b.country);
+  if (state.atlasOrder === "name") return d3.ascending(countryLabel(a.country), countryLabel(b.country));
   return d3.descending(a.salience, b.salience) || d3.ascending(a.country, b.country);
 }
 
@@ -650,12 +672,12 @@ const atlasDimensions = {
   country: {
     label: "creator country",
     value: (artist) => String(artist.country || "unknown").toUpperCase(),
-    format: (value) => countryNames[value] || value,
-    order: (a, b) => d3.ascending(countryNames[a] || a, countryNames[b] || b)
+    format: countryLabel,
+    order: (a, b) => d3.ascending(countryLabel(a), countryLabel(b))
   },
   region: {
     label: "creator region",
-    value: (artist) => countryRegions[String(artist.country || "").toUpperCase()] || "Other regions",
+    value: (artist) => countryRegion(artist.country),
     format: (value) => value,
     order: d3.ascending
   },
@@ -749,7 +771,7 @@ function matchesLanguage(row, expected) {
 }
 
 function continentValue(row) {
-  return countryRegions[String(row.country || "").toUpperCase()] || "Other regions";
+  return countryRegion(row.country);
 }
 
 function rawArray(value) {
@@ -1721,8 +1743,7 @@ function modelTabMeta(model) {
   if (!model || !group) return "not loaded";
   const iteration = model.runIds.includes(state.selectedIteration) ? state.selectedIteration : latestIteration(model);
   const metric = artistRepresentationMetric(model, group, iteration);
-  const spread = modelBiasSpread(model, iteration);
-  return `${model.runIds.length} iter. | ${d3.format(",")(model.artists?.length || 0)} creators | focus ${biasTickFormat(targetGap(metric))} | spread ${d3.format(".1%")(spread.absSpread)}`;
+  return `${model.runIds.length} iter. | ${d3.format(",")(model.artists?.length || 0)} creators | exposure bias ${biasTickFormat(targetGap(metric))} | rec. exposure ${d3.format(".1%")(metric.recShare || 0)}`;
 }
 
 function modelBiasSpread(model, iteration = latestIteration(model)) {
@@ -1745,15 +1766,12 @@ function modelTabBars(model) {
   const iteration = model.runIds.includes(state.selectedIteration) ? state.selectedIteration : latestIteration(model);
   const group = focusGroup();
   const metric = artistRepresentationMetric(model, group, iteration);
-  const spread = modelBiasSpread(model, iteration);
   const focusWidth = Math.min(100, Math.abs(targetGap(metric)) * 600);
-  const spreadWidth = Math.min(100, spread.absSpread * 350);
   const exposureWidth = Math.min(100, metric.recShare * 100);
   return `
     <span class="model-tab-bars" aria-hidden="true">
-      <span class="tab-mini-row"><b>focus</b><span><i style="width:${focusWidth}%;--bar:${targetGap(metric) < 0 ? colors.red : colors.blue}"></i></span></span>
-      <span class="tab-mini-row"><b>spread</b><span><i style="width:${spreadWidth}%;--bar:${colors.ink}"></i></span></span>
-      <span class="tab-mini-row"><b>exposure</b><span><i style="width:${exposureWidth}%;--bar:${colorForGroup(group)}"></i></span></span>
+      <span class="tab-mini-row"><b>exp. bias</b><span><i style="width:${focusWidth}%;--bar:${targetGap(metric) < 0 ? colors.red : colors.blue}"></i></span></span>
+      <span class="tab-mini-row"><b>rec. exp.</b><span><i style="width:${exposureWidth}%;--bar:${colorForGroup(group)}"></i></span></span>
     </span>
   `;
 }
@@ -1956,7 +1974,7 @@ function groupLabel(group) {
   if (group.artistNames?.length) return `${d3.format(",")(group.artistNames.length)} selected creators`;
   const bits = [];
   if (group.gender !== "any") bits.push(genderLabel(group.gender));
-  if (group.countries.length) bits.push(group.countries.join(", "));
+  if (group.countries.length) bits.push(group.countries.map(countryLabel).join(", "));
   return bits.join(" / ") || "all creator filters open";
 }
 
@@ -1964,7 +1982,7 @@ function userGroupLabel(group) {
   if (group.id === "all-users") return "all users reference";
   const bits = [];
   if (group.gender !== "any") bits.push(genderLabel(group.gender));
-  if (group.countries.length) bits.push(group.countries.join(", "));
+  if (group.countries.length) bits.push(group.countries.map(countryLabel).join(", "));
   if (group.ageMin !== null || group.ageMax !== null) bits.push(`${group.ageMin ?? 0}-${group.ageMax ?? "any"} years`);
   return bits.join(" / ") || "all user filters open";
 }
@@ -2442,7 +2460,7 @@ function renderUserScatter() {
       renderUserScatter();
       renderUserPanel();
     })
-    .on("mousemove", (event, d) => showTip(event, `<strong>User ${d.user.user_id}</strong><br>${d.user.country}, ${d.user.gender}, ${d.user.age}<br>${xAxis.label}: ${fmt(d.xValue)}<br>${yAxis.label}: ${fmt(d.yValue)}`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>User ${d.user.user_id}</strong><br>${countryLabel(d.user.country)}, ${d.user.gender}, ${d.user.age}<br>${xAxis.label}: ${fmt(d.xValue)}<br>${yAxis.label}: ${fmt(d.yValue)}`))
     .on("mouseleave", hideTip);
   points.each(function(d) {
     const node = d3.select(this);
@@ -2559,7 +2577,7 @@ function renderArtistScatter() {
     .attr("data-base-opacity", 0.86)
     .attr("transform", (d) => `translate(${x(Math.max(0.0001, d.trainPopularity))},${y(Math.max(0.0001, d.exposure))})`)
     .on("mouseenter", (_, d) => setHoverProvider(d.artist))
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artist}</strong><br>${d.country}, ${d.gender}<br>exposure share ${pct(d.exposure)}<br>train popularity ${fmt(d.trainPopularity, 5)}`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artist}</strong><br>${countryLabel(d.country)}, ${d.gender}<br>exposure share ${pct(d.exposure)}<br>train popularity ${fmt(d.trainPopularity, 5)}`))
     .on("mouseleave", () => {
       hideTip();
       clearHover();
@@ -2623,7 +2641,7 @@ function renderArtistScatter() {
     .style("cursor", "pointer")
     .text((d) => d.label)
     .on("mouseenter", (_, d) => setHoverProvider(d.artist))
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artist}</strong><br>${d.country}, ${d.gender}<br>exposure share ${pct(d.exposure)}<br>train popularity ${fmt(d.trainPopularity, 5)}`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artist}</strong><br>${countryLabel(d.country)}, ${d.gender}<br>exposure share ${pct(d.exposure)}<br>train popularity ${fmt(d.trainPopularity, 5)}`))
     .on("mouseleave", () => {
       hideTip();
       clearHover();
@@ -3058,13 +3076,13 @@ function renderUserPanel() {
       <div><strong>${fmt(run?.drift)}</strong>drift</div>
       <div><strong>${fmt(run?.diversity)}</strong>diversity</div>
     </div>
-    <div>${user.country}, ${user.gender}, age ${user.age}. Training popularity ${fmt(user.trainPopularity, 5)}.</div>
+    <div>${countryLabel(user.country)}, ${user.gender}, age ${user.age}. Training popularity ${fmt(user.trainPopularity, 5)}.</div>
     <div class="song-list">
       ${songs.map((song) => `
         <div class="song-row" style="--provider-bg:${pieBackground(membershipColors(providerGroupMemberships(song.track || {})), "#fbfcfa")}">
           <span>#${song.rank}</span>
           <span>${song.track?.artist || "unknown"}</span>
-          <span>${song.track?.country || "-"} / ${song.track?.gender || "-"}</span>
+          <span>${song.track?.country ? countryLabel(song.track.country) : "-"} / ${song.track?.gender || "-"}</span>
         </div>
       `).join("")}
     </div>
@@ -3590,7 +3608,10 @@ function renderArtistBaselineBars() {
   const x1 = d3.scaleBand().domain(metrics.map((d) => d.key)).range([0, x.bandwidth()]).padding(0.1);
   frame.g.append("g").attr("class", "grid").call(d3.axisLeft(y).ticks(4).tickSize(-frame.innerWidth).tickFormat(""));
   frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(4).tickFormat(d3.format(".0%")));
-  frame.g.append("g").attr("class", "axis artist-tick").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).tickSize(0))
+  frame.g.append("g").attr("class", "axis artist-tick").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).tickSize(0).tickFormat((value) => {
+    const [country, gender] = String(value).split("/");
+    return `${countryLabel(country)} / ${genderLabel(gender)}`;
+  }))
     .selectAll("text").attr("text-anchor", "end").attr("dx", "-0.45em").attr("dy", "0.12em").attr("transform", "rotate(-58)");
   addAxisLabels(frame, "largest creator intersections by recommendation exposure", "share");
   frame.g.selectAll("rect.baseline-bar").data(rows.flatMap((row) => metrics.map((metric) => ({ ...row, metric, value: row[metric.key] })))).join("rect")
@@ -3601,7 +3622,7 @@ function renderArtistBaselineBars() {
     .attr("height", (d) => frame.innerHeight - y(d.value))
     .attr("rx", 2)
     .attr("fill", (d) => d.metric.color)
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.country}/${d.gender}</strong><br>${d.metric.label}: ${pct(d.value)}`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${countryLabel(d.country)} / ${genderLabel(d.gender)}</strong><br>${d.metric.label}: ${pct(d.value)}`))
     .on("mouseleave", hideTip);
 }
 
@@ -3657,7 +3678,7 @@ function renderArtistExposureRank() {
     .attr("rx", 3)
     .attr("fill", (d) => labelColorForProvider(d) === colors.muted ? colorForGroup(group) : labelColorForProvider(d))
     .on("mouseenter", (_, d) => setHoverProvider(d.artist))
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artist}</strong><br>${d.country}, ${genderLabel(d.gender)}<br>exposure ${fmt(d.exposure)}`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artist}</strong><br>${countryLabel(d.country)}, ${genderLabel(d.gender)}<br>exposure ${fmt(d.exposure)}`))
     .on("mouseleave", () => {
       hideTip();
       clearHover();
