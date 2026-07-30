@@ -260,6 +260,18 @@ function cleanId(value) {
   return String(value);
 }
 
+function creatorName(row) {
+  return String(row?.artist ?? row?.creator ?? row?.name ?? row ?? "").trim();
+}
+
+function creatorKey(row) {
+  return creatorName(row).toLowerCase();
+}
+
+function creatorKeySet(names) {
+  return new Set((names || []).map((name) => creatorKey(name)).filter(Boolean));
+}
+
 function addToDist(dist, key, value = 1) {
   if (!key) return;
   dist[key] = num(dist[key]) + value;
@@ -1346,7 +1358,7 @@ function userGroupMemberships(user, model = activeModel()) {
 
 function providerMatchesGroup(group, provider, model = activeModel()) {
   if (group.id === "all" || group.userIds?.length) return false;
-  const explicitArtistMatch = group.artistNames?.includes(provider.artist);
+  const explicitArtistMatch = creatorKeySet(group.artistNames).has(creatorKey(provider));
   const hasAttributeFilters = group.gender !== "any" || Boolean(group.countries?.length);
   if (explicitArtistMatch) return true;
   if (group.artistNames?.length && !hasAttributeFilters) return false;
@@ -1398,7 +1410,7 @@ function toggleSelectedArtist(artist, append = false) {
 }
 
 function createArtistGroupFromSelection(artists, appendToFocusedGroup = false) {
-  const names = [...new Set(artists.map((artist) => artist?.artist || artist).filter(Boolean))];
+  const names = [...new Set(artists.map(creatorName).filter(Boolean))];
   if (!names.length) return;
   let group = appendToFocusedGroup
     ? state.groups.find((item) => item.id === state.focusGroupId && item.id !== "all")
@@ -1470,13 +1482,13 @@ function biasTickFormat(value) {
 function artistRepresentationMetric(model, group, iteration) {
   const artists = artistRowsForGroup(model, group);
   const exposureRows = artistExposureForRun(model, iteration);
-  const exposureByArtist = new Map(exposureRows.map((artist) => [artist.artist, artist]));
+  const exposureByArtist = new Map(exposureRows.map((artist) => [creatorKey(artist), artist]));
   const totalCatalog = model.totalCatalogTracks || d3.sum(model.artists || [], (artist) => artist.catalogTracks) || 1;
   const totalTraining = model.totalTrainingInteractions || d3.sum(model.artists || [], (artist) => artist.trainingCount) || 1;
   const totalExposure = d3.sum(exposureRows, (artist) => artist.exposure) || 1;
   const catalogTracks = d3.sum(artists, (artist) => artist.catalogTracks);
   const trainingCount = d3.sum(artists, (artist) => artist.trainingCount);
-  const recExposure = d3.sum(artists, (artist) => exposureByArtist.get(artist.artist)?.exposure || 0);
+  const recExposure = d3.sum(artists, (artist) => exposureByArtist.get(creatorKey(artist))?.exposure || 0);
   const catalogShare = catalogTracks / totalCatalog;
   const trainingShare = trainingCount / totalTraining;
   const recShare = recExposure / totalExposure;
@@ -1509,7 +1521,7 @@ function iterationsUntil(model, iteration) {
 
 function cumulativeArtistRepresentationMetric(model, group, iteration) {
   const artists = artistRowsForGroup(model, group);
-  const artistNames = new Set(artists.map((artist) => artist.artist));
+  const artistNames = new Set(artists.map(creatorKey));
   const cumulativeIterations = iterationsUntil(model, iteration);
   const totalCatalog = model.totalCatalogTracks || d3.sum(model.artists || [], (artist) => artist.catalogTracks) || 1;
   const totalTraining = model.totalTrainingInteractions || d3.sum(model.artists || [], (artist) => artist.trainingCount) || 1;
@@ -1520,7 +1532,7 @@ function cumulativeArtistRepresentationMetric(model, group, iteration) {
   cumulativeIterations.forEach((runId) => {
     const exposureRows = artistExposureForRun(model, runId);
     totalExposure += d3.sum(exposureRows, (artist) => artist.exposure);
-    recExposure += d3.sum(exposureRows, (artist) => artistNames.has(artist.artist) ? artist.exposure : 0);
+    recExposure += d3.sum(exposureRows, (artist) => artistNames.has(creatorKey(artist)) ? artist.exposure : 0);
   });
   totalExposure = totalExposure || 1;
   const catalogShare = catalogTracks / totalCatalog;
@@ -1583,13 +1595,13 @@ function allCumulativeArtistMetrics() {
 }
 
 function artistDistributionCells(model, iteration, xKey = "country", yKey = "gender") {
-  const exposureByArtist = new Map(artistExposureForRun(model, iteration).map((artist) => [artist.artist, artist]));
+  const exposureByArtist = new Map(artistExposureForRun(model, iteration).map((artist) => [creatorKey(artist), artist]));
   const xDim = atlasDim(xKey);
   const yDim = atlasDim(yKey);
   const byCell = d3.rollup(model.artists || [], (artists) => {
     const catalogTracks = d3.sum(artists, (artist) => artist.catalogTracks);
     const trainingCount = d3.sum(artists, (artist) => artist.trainingCount);
-    const recExposure = d3.sum(artists, (artist) => exposureByArtist.get(artist.artist)?.exposure || 0);
+    const recExposure = d3.sum(artists, (artist) => exposureByArtist.get(creatorKey(artist))?.exposure || 0);
     return {
       artists: artists.length,
       artistRows: artists,
@@ -1597,7 +1609,7 @@ function artistDistributionCells(model, iteration, xKey = "country", yKey = "gen
       trainingCount,
       recExposure
     };
-  }, (artist) => xDim.value(artist, exposureByArtist.get(artist.artist), model), (artist) => yDim.value(artist, exposureByArtist.get(artist.artist), model));
+  }, (artist) => xDim.value(artist, exposureByArtist.get(creatorKey(artist)), model), (artist) => yDim.value(artist, exposureByArtist.get(creatorKey(artist)), model));
   const totalCatalog = model.totalCatalogTracks || 1;
   const totalTraining = model.totalTrainingInteractions || 1;
   const totalExposure = d3.sum(artistExposureForRun(model, iteration), (artist) => artist.exposure) || 1;
@@ -1605,7 +1617,7 @@ function artistDistributionCells(model, iteration, xKey = "country", yKey = "gen
     const artistGaps = value.artistRows.map((artist) => {
       const artistTrainingShare = num(artist.trainingCount) / totalTraining;
       const artistCatalogShare = num(artist.catalogTracks) / totalCatalog;
-      const artistRecShare = num(exposureByArtist.get(artist.artist)?.exposure) / totalExposure;
+      const artistRecShare = num(exposureByArtist.get(creatorKey(artist))?.exposure) / totalExposure;
       return artistRecShare - (state.targetDistribution === "catalog" ? artistCatalogShare : artistTrainingShare);
     });
     const gapExtent = d3.extent(artistGaps);
@@ -1634,7 +1646,7 @@ function artistDistributionCells(model, iteration, xKey = "country", yKey = "gen
       gapStd: d3.deviation(artistGaps) || 0,
       gapMin: gapExtent[0] || 0,
       gapMax: gapExtent[1] || 0,
-      exposedArtists: value.artistRows.filter((artist) => num(exposureByArtist.get(artist.artist)?.exposure) > 0).length
+      exposedArtists: value.artistRows.filter((artist) => num(exposureByArtist.get(creatorKey(artist))?.exposure) > 0).length
     };
   }));
 }
@@ -1856,7 +1868,7 @@ function modelTabGlyph() {
 }
 
 function selectedArtistNameSet(model) {
-  return new Set(artistRowsForGroup(model, focusGroup()).map((artist) => artist.artist));
+  return new Set(artistRowsForGroup(model, focusGroup()).map(creatorKey));
 }
 
 function creatorPopularityBandForRecommendation(item, model) {
@@ -1885,7 +1897,7 @@ function userArtistRelationMetric(model, userGroup, iteration, artistNames = sel
     (run.topItems || []).forEach((item) => {
       const exposure = num(item.exposure);
       userTotal += exposure;
-      if (artistNames.has(item.track?.artist)) userSelected += exposure;
+      if (artistNames.has(creatorKey(item.track))) userSelected += exposure;
       if (item.track?.artist) {
         recommendedCreators.add(item.track.artist);
         if (creatorPopularityBandForRecommendation(item, model) === "low") lowTailCreators.add(item.track.artist);
@@ -1911,7 +1923,7 @@ function userArtistRelationMetric(model, userGroup, iteration, artistNames = sel
       (run.topItems || []).forEach((item) => {
         const exposure = num(item.exposure);
         iterTotal += exposure;
-        if (artistNames.has(item.track?.artist)) iterSelected += exposure;
+        if (artistNames.has(creatorKey(item.track))) iterSelected += exposure;
       });
     });
     return iterTotal ? iterSelected / iterTotal : 0;
@@ -1943,7 +1955,7 @@ function userArtistRelationMetric(model, userGroup, iteration, artistNames = sel
 }
 
 function userArtistRelationWithBaseline(model, artistGroup, userGroup, iteration) {
-  const artistNames = new Set(artistRowsForGroup(model, artistGroup).map((artist) => artist.artist));
+  const artistNames = new Set(artistRowsForGroup(model, artistGroup).map(creatorKey));
   const relation = userArtistRelationMetric(model, userGroup, iteration, artistNames);
   const artistMetric = artistRepresentationMetric(model, artistGroup, iteration);
   const target = targetShare(artistMetric);
@@ -1971,7 +1983,7 @@ function cumulativeUserArtistRelationMetric(model, userGroup, iteration, artistN
       (run.topItems || []).forEach((item) => {
         const exposure = num(item.exposure);
         totalExposure += exposure;
-        if (artistNames.has(item.track?.artist)) {
+        if (artistNames.has(creatorKey(item.track))) {
           selectedExposure += exposure;
           userSelected += exposure;
         }
@@ -1998,7 +2010,7 @@ function cumulativeUserArtistRelationMetric(model, userGroup, iteration, artistN
 }
 
 function cumulativeUserArtistRelationWithBaseline(model, artistGroup, userGroup, iteration) {
-  const artistNames = new Set(artistRowsForGroup(model, artistGroup).map((artist) => artist.artist));
+  const artistNames = new Set(artistRowsForGroup(model, artistGroup).map(creatorKey));
   const relation = cumulativeUserArtistRelationMetric(model, userGroup, iteration, artistNames);
   const artistMetric = cumulativeArtistRepresentationMetric(model, artistGroup, iteration);
   const target = targetShare(artistMetric);
@@ -2646,7 +2658,12 @@ function renderArtistScatter() {
   const iteration = latestIteration(model);
   const artists = model.artistExposureByRun.get(iteration) || [];
   const maxExposure = d3.max(artists, (d) => d.exposure) || 1;
-  const rows = artists.filter((d) => d.exposure > 0).sort((a, b) => d3.descending(a.exposure, b.exposure)).slice(0, 420);
+  const focusedGroup = focusGroup();
+  const focusedKeys = new Set(artistRowsForGroup(model, focusedGroup).map(creatorKey));
+  const positiveRows = artists.filter((d) => d.exposure > 0);
+  const topRows = positiveRows.sort((a, b) => d3.descending(a.exposure, b.exposure)).slice(0, 420);
+  const focusedRows = focusedGroup.id === "all" ? [] : positiveRows.filter((d) => focusedKeys.has(creatorKey(d)));
+  const rows = [...new Map([...topRows, ...focusedRows].map((d) => [creatorKey(d), d])).values()];
   const frame = chartFrame("#artistScatter", { top: 10, right: 86, bottom: 46, left: 58 });
   if (!rows.length) {
     frame.svg.append("text")
@@ -2748,7 +2765,7 @@ function renderArtistScatter() {
       .attr("fill", "none")
       .attr("stroke", "#fff")
       .attr("stroke-width", 0.8);
-    if (state.selectedArtistKeys.has(d.artist)) {
+    if (creatorKeySet(state.selectedArtistKeys).has(creatorKey(d))) {
       node.append("circle")
         .attr("class", "artist-selection-ring")
         .attr("r", radius + 3.2)
@@ -2758,11 +2775,10 @@ function renderArtistScatter() {
     }
   });
   const placedLabels = [];
-  const focusedGroup = focusGroup();
-  const focusedNames = new Set(artistRowsForGroup(model, focusedGroup).map((artist) => artist.artist));
+  const focusedNames = new Set(artistRowsForGroup(model, focusedGroup).map(creatorKey));
   const labelSource = focusedGroup.id === "all"
     ? rows.slice(0, 18)
-    : rows.filter((row) => focusedNames.has(row.artist)).slice(0, 10);
+    : rows.filter((row) => focusedNames.has(creatorKey(row))).slice(0, 10);
   const labelRows = labelSource.map((row) => {
     const label = row.artist.length > 15 ? `${row.artist.slice(0, 14)}.` : row.artist;
     const labelX = Math.max(2, Math.min(frame.innerWidth - 82, x(Math.max(0.0001, row.trainPopularity)) + 7));
@@ -3838,9 +3854,9 @@ function renderArtistExposureRank() {
   const model = activeModel();
   const group = focusGroup();
   const iteration = latestIteration(model);
-  const groupArtistNames = new Set(artistRowsForGroup(model, group).map((artist) => artist.artist));
+  const groupArtistNames = new Set(artistRowsForGroup(model, group).map(creatorKey));
   const rows = artistExposureForRun(model, iteration)
-    .filter((artist) => group.id === "all" || groupArtistNames.has(artist.artist))
+    .filter((artist) => group.id === "all" || groupArtistNames.has(creatorKey(artist)))
     .sort((a, b) => d3.descending(a.exposure, b.exposure))
     .slice(0, 18);
   const node = document.querySelector("#providerGlyphs");
@@ -4208,9 +4224,9 @@ function renderUserArtistEvolution() {
 
 function addArtistGroupFromCell(cell) {
   if (!canCreateAtlasGroup(cell)) return;
-  const names = [...new Set((cell.artistRows || []).map((artist) => artist.artist).filter(Boolean))];
-  const signature = names.slice().sort().join("\u001f");
-  const exists = state.groups.find((group) => (group.artistNames || []).slice().sort().join("\u001f") === signature);
+  const names = [...new Set((cell.artistRows || []).map(creatorName).filter(Boolean))];
+  const signature = names.map(creatorKey).sort().join("\u001f");
+  const exists = state.groups.find((group) => (group.artistNames || []).map(creatorKey).sort().join("\u001f") === signature);
   if (exists) {
     state.focusGroupId = exists.id;
     state.selectedArtistKeys = new Set(exists.artistNames || []);
