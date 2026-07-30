@@ -1776,6 +1776,22 @@ input[type="range"] {
   pointer-events: none;
 }
 
+.artist-atlas-cell.is-interactive,
+.artist-atlas-cell.is-interactive .artist-cell-hit-target {
+  cursor: pointer;
+}
+
+.artist-atlas-cell.is-hovered .atlas-cell-bg,
+.artist-atlas-cell.is-interactive:hover .atlas-cell-bg {
+  stroke: var(--ink);
+  stroke-width: 2.2px;
+}
+
+.artist-atlas-cell.is-focused .atlas-cell-bg {
+  stroke: var(--ink);
+  stroke-width: 2.4px;
+}
+
 .axis text.linked-label {
   cursor: pointer;
   font-weight: 760;

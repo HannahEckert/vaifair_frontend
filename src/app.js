@@ -3625,8 +3625,27 @@ function renderArtistRepresentativenessAtlas() {
     .attr("font-weight", 760)
     .text("row totals");
 
+  const isFocusedAtlasCell = (d) => {
+    const focused = state.groups.find((group) => group.id === state.focusGroupId);
+    return Boolean(focused && (d.artistRows || []).some((artist) => providerMatchesGroup(focused, artist, model)));
+  };
+  const atlasCellTooltip = (d) => `<strong>${formatAtlasCellLabel(d)}</strong><br>${d.artists} creators, ${d.exposedArtists || 0} exposed<br>catalog ${pct(d.catalogShare)} / ${d3.format(",")(Math.round(d.catalogTracks))} tracks<br>training ${pct(d.trainingShare)} / ${d3.format(",")(Math.round(d.trainingCount))} interactions<br>recommendation ${pct(d.recShare)} / ${fmt(d.recExposure)} share<br>target ${state.targetDistribution}<br>absolute gap ${d3.format("+.1%")(d.gapTarget ?? targetGap(d))}<br>proportional gap ${d3.format("+.0%")(d.proportionalGap || 0)}<br>within-group SD ${d3.format(".2%")(d.gapStd || 0)}<br>creator gap range ${d3.format("+.1%")(d.gapMin || 0)} to ${d3.format("+.1%")(d.gapMax || 0)}${canCreateAtlasGroup(d) ? "<br><small>click to create creator group</small>" : ""}`;
+  const hoverAtlasCell = (event) => {
+    d3.select(event.currentTarget.closest(".artist-atlas-cell")).classed("is-hovered", true);
+    const groupId = event.currentTarget.closest(".artist-atlas-cell")?.dataset.groupIds?.split(",").filter(Boolean)[0];
+    if (groupId) setHoverGroup(groupId);
+  };
+  const leaveAtlasCell = (event) => {
+    d3.select(event.currentTarget.closest(".artist-atlas-cell")).classed("is-hovered", false);
+    hideTip();
+    clearHover();
+  };
+  const clickAtlasCell = (event, d) => {
+    event.stopPropagation();
+    addArtistGroupFromCell(d);
+  };
   const nodes = frame.g.selectAll("g.artist-atlas-cell").data(cells).join("g")
-    .attr("class", "artist-atlas-cell artist-cell")
+    .attr("class", (d) => `artist-atlas-cell artist-cell${canCreateAtlasGroup(d) ? " is-interactive" : " is-empty"}${isFocusedAtlasCell(d) ? " is-focused" : ""}`)
     .attr("data-linked", "true")
     .attr("data-group-ids", (d) => {
       return state.groups
@@ -3637,24 +3656,16 @@ function renderArtistRepresentativenessAtlas() {
     .attr("data-base-opacity", 1)
     .attr("transform", (d) => `translate(${x(d.x) + x.bandwidth() / 2},${y(d.y) + y.bandwidth() / 2})`)
     .style("cursor", (d) => canCreateAtlasGroup(d) ? "pointer" : "default")
-    .on("click", (event, d) => {
-      event.stopPropagation();
-      addArtistGroupFromCell(d);
-    })
+    .on("click", clickAtlasCell)
     .on("contextmenu", (event, d) => {
       event.preventDefault();
       openArtistContextMenu(event, (d.artistRows || []).map((artist) => artist.artist));
     })
-    .on("mouseenter", (event) => {
-      const groupId = event.currentTarget.dataset.groupIds?.split(",").filter(Boolean)[0];
-      if (groupId) setHoverGroup(groupId);
-    })
-    .on("mousemove", (event, d) => showTip(event, `<strong>${formatAtlasCellLabel(d)}</strong><br>${d.artists} creators, ${d.exposedArtists || 0} exposed<br>catalog ${pct(d.catalogShare)} / ${d3.format(",")(Math.round(d.catalogTracks))} tracks<br>training ${pct(d.trainingShare)} / ${d3.format(",")(Math.round(d.trainingCount))} interactions<br>recommendation ${pct(d.recShare)} / ${fmt(d.recExposure)} share<br>target ${state.targetDistribution}<br>absolute gap ${d3.format("+.1%")(d.gapTarget ?? targetGap(d))}<br>proportional gap ${d3.format("+.0%")(d.proportionalGap || 0)}<br>within-group SD ${d3.format(".2%")(d.gapStd || 0)}<br>creator gap range ${d3.format("+.1%")(d.gapMin || 0)} to ${d3.format("+.1%")(d.gapMax || 0)}${canCreateAtlasGroup(d) ? "<br><small>click to create creator group</small>" : ""}`))
-    .on("mouseleave", () => {
-      hideTip();
-      clearHover();
-    });
+    .on("mouseenter", hoverAtlasCell)
+    .on("mousemove", (event, d) => showTip(event, atlasCellTooltip(d)))
+    .on("mouseleave", leaveAtlasCell);
   nodes.append("rect")
+    .attr("class", "atlas-cell-bg")
     .attr("x", -x.bandwidth() / 2)
     .attr("y", -cellHeight / 2)
     .attr("width", x.bandwidth())
@@ -3662,12 +3673,10 @@ function renderArtistRepresentativenessAtlas() {
     .attr("rx", 4)
     .attr("fill", (d) => d.artists ? gapColor(Math.max(-maxGap, Math.min(maxGap, state.atlasRelativeEncoding ? d.proportionalGap : d.gapTarget))) : "#ffffff")
     .attr("stroke", (d) => {
-      const focused = state.groups.find((group) => group.id === state.focusGroupId);
-      return focused && (d.artistRows || []).some((artist) => providerMatchesGroup(focused, artist, model)) ? colors.ink : colors.line;
+      return isFocusedAtlasCell(d) ? colors.ink : colors.line;
     })
     .attr("stroke-width", (d) => {
-      const focused = state.groups.find((group) => group.id === state.focusGroupId);
-      return focused && (d.artistRows || []).some((artist) => providerMatchesGroup(focused, artist, model)) ? 2 : 1;
+      return isFocusedAtlasCell(d) ? 2 : 1;
     });
   const barBase = cellHeight / 2 - 7;
   barCols[0].x = -barWidth * 1.8;
@@ -3702,26 +3711,18 @@ function renderArtistRepresentativenessAtlas() {
     .attr("width", x.bandwidth())
     .attr("height", cellHeight)
     .attr("rx", 4)
-    .attr("fill", "transparent")
-    .attr("pointer-events", (d) => canCreateAtlasGroup(d) ? "all" : "none")
+    .attr("fill", "#000")
+    .attr("fill-opacity", 0.001)
+    .attr("pointer-events", "all")
     .style("cursor", (d) => canCreateAtlasGroup(d) ? "pointer" : "default")
-    .on("click", (event, d) => {
-      event.stopPropagation();
-      addArtistGroupFromCell(d);
-    })
+    .on("click", clickAtlasCell)
     .on("contextmenu", (event, d) => {
       event.preventDefault();
       openArtistContextMenu(event, (d.artistRows || []).map((artist) => artist.artist));
     })
-    .on("mouseenter", (event) => {
-      const groupId = event.currentTarget.parentNode?.dataset.groupIds?.split(",").filter(Boolean)[0];
-      if (groupId) setHoverGroup(groupId);
-    })
-    .on("mousemove", (event, d) => showTip(event, `<strong>${formatAtlasCellLabel(d)}</strong><br>${d.artists} creators, ${d.exposedArtists || 0} exposed<br>catalog ${pct(d.catalogShare)} / ${d3.format(",")(Math.round(d.catalogTracks))} tracks<br>training ${pct(d.trainingShare)} / ${d3.format(",")(Math.round(d.trainingCount))} interactions<br>recommendation ${pct(d.recShare)} / ${fmt(d.recExposure)} share<br>target ${state.targetDistribution}<br>absolute gap ${d3.format("+.1%")(d.gapTarget ?? targetGap(d))}<br>proportional gap ${d3.format("+.0%")(d.proportionalGap || 0)}<br>within-group SD ${d3.format(".2%")(d.gapStd || 0)}<br>creator gap range ${d3.format("+.1%")(d.gapMin || 0)} to ${d3.format("+.1%")(d.gapMax || 0)}${canCreateAtlasGroup(d) ? "<br><small>click to create creator group</small>" : ""}`))
-    .on("mouseleave", () => {
-      hideTip();
-      clearHover();
-    });
+    .on("mouseenter", hoverAtlasCell)
+    .on("mousemove", (event, d) => showTip(event, atlasCellTooltip(d)))
+    .on("mouseleave", leaveAtlasCell);
   applyLinkedHover();
 }
 
