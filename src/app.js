@@ -27,6 +27,8 @@
   atlasY: "gender",
   atlasRelativeEncoding: true,
   targetDistribution: "training",
+  userPlotX: "popularityBias",
+  userPlotY: "ndcg",
   tourOpen: false,
   tourStep: 0,
   pendingRunCounter: 0,
@@ -149,6 +151,8 @@ groupList: document.querySelector("#groupList"),
   atlasY: document.querySelector("#atlasYDimensionSelect"),
   atlasRelativeEncoding: document.querySelector("#atlasRelativeEncodingToggle"),
   targetDistribution: document.querySelector("#targetDistributionSelect"),
+  userPlotX: document.querySelector("#userPlotXSelect"),
+  userPlotY: document.querySelector("#userPlotYSelect"),
   tourStart: document.querySelector("#tourStartButton"),
   tourOverlay: document.querySelector("#tourOverlay"),
   tourSpotlight: document.querySelector("#tourSpotlight"),
@@ -197,7 +201,7 @@ const tourSteps = [
   {
     selector: ".group-trajectory",
     title: "Trace bias over iterations",
-    body: "The evolution view shows how creator-group exposure bias changes across iterations. Selecting an iteration updates all linked views to the corresponding model state."
+    body: "The evolution view shows cumulative creator-group exposure bias across iterations. Selecting an iteration updates all linked views to the corresponding model state."
   },
   {
     selectors: [".user-band-panel", ".user-workspace"],
@@ -222,7 +226,7 @@ const tourSteps = [
   {
     selector: ".user-artist-evolution",
     title: "Evaluate user-side dynamics",
-    body: "The lower evolution view tracks selected-creator exposure for user cohorts across iterations, making temporal differences between cohorts visible."
+    body: "The lower evolution view tracks cumulative selected-creator exposure for user cohorts across iterations, making temporal differences between cohorts visible."
   },
   {
     selector: ".model-tab-add",
@@ -464,6 +468,19 @@ function userAxisValue(user, run, key) {
   if (key === "recPopularity") return num(run?.popularity, null);
   return num(run?.[key], null);
 }
+
+const userPlotAxes = {
+  x: {
+    popularityBias: { label: "popularity bias", value: (row) => row.popularityBias, format: d3.format("+.2%") },
+    userTrainPopularity: { label: "avg. user train popularity", value: (row) => row.userTrainPopularity, format: (value) => fmt(value, 5) },
+    userActivity: { label: "user activity", value: (row) => row.userActivity, format: (value) => fmt(value, 2) }
+  },
+  y: {
+    ndcg: { label: "NDCG@10", value: (row) => row.ndcg, format: (value) => fmt(value) },
+    popularityBias: { label: "popularity bias", value: (row) => row.popularityBias, format: d3.format("+.2%") },
+    longTailRatio: { label: "long-tail ratio", value: (row) => row.longTailRatio, format: pct }
+  }
+};
 
 function updateRangeLabels() {
   els.exposureWeightValue.textContent = els.exposureWeight.value;
@@ -818,10 +835,13 @@ function formatAtlasCellLabel(cell) {
   return `${atlasDim(cell.xKey).format(cell.x)} / ${atlasDim(cell.yKey).format(cell.y)}`;
 }
 
+function shortLabel(value, maxLength = 9) {
+  const label = String(value ?? "");
+  return label.length > maxLength ? `${label.slice(0, maxLength)}.` : label;
+}
+
 function shortAxisTick(dim, value) {
-  const label = String(dim.format(value));
-  if (dim === atlasDimensions.country && label.length > 10) return `${label.slice(0, 9)}.`;
-  return label.length > 12 ? `${label.slice(0, 11)}.` : label;
+  return shortLabel(dim.format(value));
 }
 
 function canCreateAtlasGroup(cell) {
@@ -903,6 +923,7 @@ function prepareAggregatedModel(rawModel) {
       trainGender: trainGenderByUser.get(userId) || {},
       trainCountry: trainCountryByUser.get(userId) || {},
       trainPopularity: num(stats.train_pop),
+      trainActivity: num(stats.train_activity ?? stats.training_activity ?? stats.train_count ?? stats.interactions ?? stats.n_interactions),
       runs: new Map()
     }];
   }));
@@ -1070,12 +1091,13 @@ function prepareModel(rawModel) {
     const track = tracks.get(cleanId(row["item_id:token"] ?? row.item_id));
     if (!track) return;
     if (!trainByUser.has(userId)) {
-      trainByUser.set(userId, { gender: {}, country: {}, popularity: [] });
+      trainByUser.set(userId, { gender: {}, country: {}, popularity: [], activity: 0 });
     }
     const dist = trainByUser.get(userId);
     addToDist(dist.gender, track.gender);
     addToDist(dist.country, track.country);
     dist.popularity.push(num(itemCounts.get(track.track_id)) / totalInteractions);
+    dist.activity += 1;
   });
 
   const users = new Map([...demographics].map(([userId, user]) => [userId, {
@@ -1083,6 +1105,7 @@ function prepareModel(rawModel) {
     trainGender: normalizeDist(trainByUser.get(userId)?.gender || {}),
     trainCountry: normalizeDist(trainByUser.get(userId)?.country || {}),
     trainPopularity: d3.mean(trainByUser.get(userId)?.popularity || [], num) || 0,
+    trainActivity: num(trainByUser.get(userId)?.activity),
     runs: new Map()
   }]));
 
@@ -1478,6 +1501,53 @@ function artistRepresentationMetric(model, group, iteration) {
   };
 }
 
+function iterationsUntil(model, iteration) {
+  const iterations = (model.runIds || []).slice().sort(d3.ascending);
+  const index = iterations.indexOf(iteration);
+  return index >= 0 ? iterations.slice(0, index + 1) : iterations.filter((runId) => runId <= iteration);
+}
+
+function cumulativeArtistRepresentationMetric(model, group, iteration) {
+  const artists = artistRowsForGroup(model, group);
+  const artistNames = new Set(artists.map((artist) => artist.artist));
+  const cumulativeIterations = iterationsUntil(model, iteration);
+  const totalCatalog = model.totalCatalogTracks || d3.sum(model.artists || [], (artist) => artist.catalogTracks) || 1;
+  const totalTraining = model.totalTrainingInteractions || d3.sum(model.artists || [], (artist) => artist.trainingCount) || 1;
+  const catalogTracks = d3.sum(artists, (artist) => artist.catalogTracks);
+  const trainingCount = d3.sum(artists, (artist) => artist.trainingCount);
+  let recExposure = 0;
+  let totalExposure = 0;
+  cumulativeIterations.forEach((runId) => {
+    const exposureRows = artistExposureForRun(model, runId);
+    totalExposure += d3.sum(exposureRows, (artist) => artist.exposure);
+    recExposure += d3.sum(exposureRows, (artist) => artistNames.has(artist.artist) ? artist.exposure : 0);
+  });
+  totalExposure = totalExposure || 1;
+  const catalogShare = catalogTracks / totalCatalog;
+  const trainingShare = trainingCount / totalTraining;
+  const recShare = recExposure / totalExposure;
+  const target = state.targetDistribution === "catalog" ? catalogShare : trainingShare;
+  return {
+    modelId: model.id,
+    groupId: group.id,
+    group,
+    iteration,
+    cumulativeIterations: cumulativeIterations.length,
+    artists: artists.length,
+    catalogTracks,
+    trainingCount,
+    recExposure,
+    catalogShare,
+    trainingShare,
+    recShare,
+    gapTraining: recShare - trainingShare,
+    gapCatalog: recShare - catalogShare,
+    gapTarget: recShare - target,
+    proportionalGap: (recShare - target) / Math.max(target, 0.00001),
+    absGapTraining: Math.abs(recShare - trainingShare)
+  };
+}
+
 function aggregateArtistCells(cells, key, value) {
   const rows = cells.filter((cell) => cell[key] === value && cell.artists);
   const catalogShare = d3.sum(rows, (row) => row.catalogShare);
@@ -1506,6 +1576,10 @@ function aggregateArtistCells(cells, key, value) {
 
 function allArtistMetrics() {
   return visibleModels().flatMap((model) => state.groups.flatMap((group) => currentIterations(model).map((iteration) => artistRepresentationMetric(model, group, iteration))));
+}
+
+function allCumulativeArtistMetrics() {
+  return visibleModels().flatMap((model) => state.groups.flatMap((group) => currentIterations(model).map((iteration) => cumulativeArtistRepresentationMetric(model, group, iteration))));
 }
 
 function artistDistributionCells(model, iteration, xKey = "country", yKey = "gender") {
@@ -1785,6 +1859,14 @@ function selectedArtistNameSet(model) {
   return new Set(artistRowsForGroup(model, focusGroup()).map((artist) => artist.artist));
 }
 
+function creatorPopularityBandForRecommendation(item, model) {
+  const track = item?.track || {};
+  const artistName = track.artist;
+  const artist = artistName ? (model.artists || []).find((row) => row.artist === artistName) : null;
+  const popularity = track.trainingPopularity ?? track.trainPopularity ?? artist?.trainingPopularity ?? artist?.trainPopularity;
+  return popularityBand(popularity, model?.popularityThresholds?.creator);
+}
+
 function userArtistRelationMetric(model, userGroup, iteration, artistNames = selectedArtistNameSet(model)) {
   const users = rowsForUserGroup(model, userGroup);
   let totalExposure = 0;
@@ -1792,6 +1874,8 @@ function userArtistRelationMetric(model, userGroup, iteration, artistNames = sel
   let affectedUsers = 0;
   let popularityDeltaSum = 0;
   let popularityDeltaCount = 0;
+  const recommendedCreators = new Set();
+  const lowTailCreators = new Set();
   const rows = [];
   users.forEach((user) => {
     const run = user.runs.get(iteration);
@@ -1802,6 +1886,10 @@ function userArtistRelationMetric(model, userGroup, iteration, artistNames = sel
       const exposure = num(item.exposure);
       userTotal += exposure;
       if (artistNames.has(item.track?.artist)) userSelected += exposure;
+      if (item.track?.artist) {
+        recommendedCreators.add(item.track.artist);
+        if (creatorPopularityBandForRecommendation(item, model) === "low") lowTailCreators.add(item.track.artist);
+      }
     });
     if (userSelected > 0) affectedUsers += 1;
     totalExposure += userTotal;
@@ -1839,9 +1927,14 @@ function userArtistRelationMetric(model, userGroup, iteration, artistNames = sel
     totalExposure,
     selectedExposure,
     exposureShare,
+    normalizedUserExposure: users.length ? selectedExposure / users.length : 0,
     exposureBias: exposureShare - cumulativeAverageExposureShare,
     cumulativeAverageExposureShare,
     popularityBias: popularityDeltaCount ? popularityDeltaSum / popularityDeltaCount : 0,
+    userTrainPopularity: d3.mean(users, (user) => num(user.trainPopularity, NaN)) || 0,
+    userActivity: d3.mean(users.map((user) => num(user.trainActivity, NaN)).filter(Number.isFinite), num) || 0,
+    hasUserActivity: users.some((user) => Number.isFinite(num(user.trainActivity, NaN))),
+    longTailRatio: recommendedCreators.size ? lowTailCreators.size / recommendedCreators.size : 0,
     affectedShare: users.length ? affectedUsers / users.length : 0,
     ndcg: d3.mean(rows, (row) => row.run.ndcg) || 0,
     drift: d3.mean(rows, (row) => row.run.drift) || 0,
@@ -1853,6 +1946,61 @@ function userArtistRelationWithBaseline(model, artistGroup, userGroup, iteration
   const artistNames = new Set(artistRowsForGroup(model, artistGroup).map((artist) => artist.artist));
   const relation = userArtistRelationMetric(model, userGroup, iteration, artistNames);
   const artistMetric = artistRepresentationMetric(model, artistGroup, iteration);
+  const target = targetShare(artistMetric);
+  return {
+    ...relation,
+    artistGroup,
+    targetShare: target,
+    exposureBias: relation.exposureShare - target,
+    globalExposureBias: targetGap(artistMetric)
+  };
+}
+
+function cumulativeUserArtistRelationMetric(model, userGroup, iteration, artistNames = selectedArtistNameSet(model)) {
+  const users = rowsForUserGroup(model, userGroup);
+  const cumulativeIterations = iterationsUntil(model, iteration);
+  let totalExposure = 0;
+  let selectedExposure = 0;
+  let affectedUsers = 0;
+  const affectedUserIds = new Set();
+  users.forEach((user) => {
+    cumulativeIterations.forEach((runId) => {
+      const run = user.runs.get(runId);
+      if (!run) return;
+      let userSelected = 0;
+      (run.topItems || []).forEach((item) => {
+        const exposure = num(item.exposure);
+        totalExposure += exposure;
+        if (artistNames.has(item.track?.artist)) {
+          selectedExposure += exposure;
+          userSelected += exposure;
+        }
+      });
+      if (userSelected > 0) affectedUserIds.add(user.user_id);
+    });
+  });
+  affectedUsers = affectedUserIds.size;
+  const exposureShare = totalExposure ? selectedExposure / totalExposure : 0;
+  return {
+    modelId: model.id,
+    groupId: userGroup.id,
+    group: userGroup,
+    iteration,
+    cumulativeIterations: cumulativeIterations.length,
+    users: users.length,
+    affectedUsers,
+    totalExposure,
+    selectedExposure,
+    exposureShare,
+    normalizedUserExposure: users.length ? selectedExposure / users.length : 0,
+    affectedShare: users.length ? affectedUsers / users.length : 0
+  };
+}
+
+function cumulativeUserArtistRelationWithBaseline(model, artistGroup, userGroup, iteration) {
+  const artistNames = new Set(artistRowsForGroup(model, artistGroup).map((artist) => artist.artist));
+  const relation = cumulativeUserArtistRelationMetric(model, userGroup, iteration, artistNames);
+  const artistMetric = cumulativeArtistRepresentationMetric(model, artistGroup, iteration);
   const target = targetShare(artistMetric);
   return {
     ...relation,
@@ -3091,7 +3239,7 @@ function renderUserPanel() {
 
 function renderArtistTrajectory() {
   const frame = chartFrame("#trajectoryChart", { top: 10, right: 34, bottom: 46, left: 58 });
-  const data = allArtistMetrics().filter((row) => row.artists);
+  const data = allCumulativeArtistMetrics().filter((row) => row.artists);
   const iterations = [...new Set(data.map((row) => row.iteration))].sort(d3.ascending);
   const x = d3.scalePoint().domain(iterations).range([0, frame.innerWidth]).padding(0.45);
   const activeIteration = latestIteration(activeModel());
@@ -3107,7 +3255,7 @@ function renderArtistTrajectory() {
     .attr("y1", y(0)).attr("y2", y(0))
     .attr("stroke", colors.ink)
     .attr("stroke-opacity", 0.45);
-  addAxisLabels(frame, "iterations", "exposure bias");
+  addAxisLabels(frame, "iterations", "cumulative exposure bias");
 
   const step = iterations.length > 1 ? Math.abs(x(iterations[1]) - x(iterations[0])) : frame.innerWidth * 0.55;
   frame.g.selectAll("rect.iteration-band").data(iterations).join("rect")
@@ -3144,8 +3292,29 @@ function renderArtistTrajectory() {
       .attr("stroke", strokeForGroup(group))
       .attr("stroke-width", group.id === "all" ? 2.6 : (isFocused ? 3 : 1.8))
       .attr("stroke-dasharray", state.compare && rows[0].modelId !== state.activeModelId ? "5 5" : null)
-      .attr("pointer-events", "none")
-      .attr("d", line);
+      .attr("pointer-events", "stroke")
+      .style("cursor", "pointer")
+      .attr("d", line)
+      .on("click", (event, lineRows) => {
+        event.stopPropagation();
+        const groupId = lineRows[0]?.group?.id;
+        if (!groupId) return;
+        state.focusGroupId = state.focusGroupId === groupId ? "all" : groupId;
+        renderAll();
+      })
+      .on("mouseenter", (_, lineRows) => {
+        const groupId = lineRows[0]?.group?.id;
+        if (groupId) setHoverGroup(groupId);
+      })
+      .on("mousemove", (event, lineRows) => {
+        const d = lineRows.find((row) => row.iteration === activeIteration) || lineRows[lineRows.length - 1];
+        if (!d) return;
+        showTip(event, `<strong>${d.group.name}</strong><br>iteration ${d.iteration}<br>${d.cumulativeIterations} iterations accumulated<br>${d.artists} creators<br>target proportion ${pct(targetShare(d))}<br>cumulative recommendation exposure ${pct(d.recShare)}<br>${biasTickFormat(targetGap(d))} cumulative exposure bias`);
+      })
+      .on("mouseleave", () => {
+        hideTip();
+        clearHover();
+      });
   });
   frame.g.selectAll("circle.iteration-point").data(data.filter((row) => row.iteration === activeIteration)).join("circle")
     .attr("class", "iteration-point")
@@ -3159,7 +3328,7 @@ function renderArtistTrajectory() {
     .attr("stroke", colors.paper)
     .attr("stroke-width", 1.5)
     .on("mouseenter", (_, d) => setHoverGroup(d.group.id))
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.group.name}</strong><br>iteration ${d.iteration}<br>${d.artists} creators<br>target proportion ${pct(targetShare(d))}<br>recommendation exposure ${pct(d.recShare)}<br>${biasTickFormat(targetGap(d))} exposure bias`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.group.name}</strong><br>iteration ${d.iteration}<br>${d.cumulativeIterations} iterations accumulated<br>${d.artists} creators<br>target proportion ${pct(targetShare(d))}<br>cumulative recommendation exposure ${pct(d.recShare)}<br>${biasTickFormat(targetGap(d))} cumulative exposure bias`))
     .on("mouseleave", () => {
       hideTip();
       clearHover();
@@ -3345,9 +3514,9 @@ function renderArtistRepresentativenessAtlas() {
   frame.g.selectAll(".domain").remove();
   frame.g.append("text")
     .attr("class", "axis-label")
-    .attr("x", frame.innerWidth)
+    .attr("x", 0)
     .attr("y", plotHeight + frame.margin.bottom - 4)
-    .attr("text-anchor", "end")
+    .attr("text-anchor", "start")
     .text(xDim.label);
   frame.g.append("text")
     .attr("class", "axis-label")
@@ -3476,8 +3645,15 @@ function renderArtistRepresentativenessAtlas() {
       event.preventDefault();
       openArtistContextMenu(event, (d.artistRows || []).map((artist) => artist.artist));
     })
+    .on("mouseenter", (event) => {
+      const groupId = event.currentTarget.dataset.groupIds?.split(",").filter(Boolean)[0];
+      if (groupId) setHoverGroup(groupId);
+    })
     .on("mousemove", (event, d) => showTip(event, `<strong>${formatAtlasCellLabel(d)}</strong><br>${d.artists} creators, ${d.exposedArtists || 0} exposed<br>catalog ${pct(d.catalogShare)} / ${d3.format(",")(Math.round(d.catalogTracks))} tracks<br>training ${pct(d.trainingShare)} / ${d3.format(",")(Math.round(d.trainingCount))} interactions<br>recommendation ${pct(d.recShare)} / ${fmt(d.recExposure)} share<br>target ${state.targetDistribution}<br>absolute gap ${d3.format("+.1%")(d.gapTarget ?? targetGap(d))}<br>proportional gap ${d3.format("+.0%")(d.proportionalGap || 0)}<br>within-group SD ${d3.format(".2%")(d.gapStd || 0)}<br>creator gap range ${d3.format("+.1%")(d.gapMin || 0)} to ${d3.format("+.1%")(d.gapMax || 0)}${canCreateAtlasGroup(d) ? "<br><small>click to create creator group</small>" : ""}`))
-    .on("mouseleave", hideTip);
+    .on("mouseleave", () => {
+      hideTip();
+      clearHover();
+    });
   nodes.append("rect")
     .attr("x", -x.bandwidth() / 2)
     .attr("y", -cellHeight / 2)
@@ -3610,7 +3786,7 @@ function renderArtistBaselineBars() {
   frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(4).tickFormat(d3.format(".0%")));
   frame.g.append("g").attr("class", "axis artist-tick").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).tickSize(0).tickFormat((value) => {
     const [country, gender] = String(value).split("/");
-    return `${countryLabel(country)} / ${genderLabel(gender)}`;
+    return `${shortLabel(countryLabel(country))} / ${shortLabel(genderLabel(gender))}`;
   }))
     .selectAll("text").attr("text-anchor", "end").attr("dx", "-0.45em").attr("dy", "0.12em").attr("transform", "rotate(-58)");
   addAxisLabels(frame, "largest creator intersections by recommendation exposure", "share");
@@ -3725,18 +3901,20 @@ function renderUserArtistExposureBars() {
   addUserPatternDefs(frame.svg, userGroups, colors.ink);
   const x = d3.scaleBand().domain(artistGroups.map((group) => group.id)).range([0, frame.innerWidth]).padding(0.18);
   const y = d3.scaleBand().domain(userGroups.map((group) => group.id)).range([0, frame.innerHeight]).padding(0.18);
-  const radius = logExposureRadiusScale(d3.max(rows, (d) => d.exposureShare) || 0.01, [3.2, Math.min(15, x.bandwidth() * 0.36, y.bandwidth() * 0.36)]);
+  const radius = d3.scaleLinear()
+    .domain([0, Math.max(0.00001, d3.max(rows, (d) => d.normalizedUserExposure) || 0)])
+    .range([3.2, Math.min(15, x.bandwidth() * 0.36, y.bandwidth() * 0.36)]);
 
   frame.g.append("g").attr("class", "axis")
     .call(d3.axisLeft(y).tickSize(0).tickFormat((id) => {
     const group = userGroups.find((item) => item.id === id);
-    return group?.name.length > 12 ? `${group.name.slice(0, 11)}.` : group?.name;
+    return shortLabel(group?.name);
   }));
   frame.g.append("g").attr("class", "axis artist-matrix-axis")
     .attr("transform", `translate(0,${frame.innerHeight})`)
     .call(d3.axisBottom(x).tickSize(0).tickFormat((id) => {
       const group = artistGroups.find((item) => item.id === id);
-      return group?.name.length > 10 ? `${group.name.slice(0, 9)}.` : group?.name;
+      return shortLabel(group?.name);
     }))
     .selectAll("text")
     .attr("text-anchor", "end")
@@ -3758,22 +3936,22 @@ function renderUserArtistExposureBars() {
       state.focusUserGroupId = d.userGroup.id;
       renderAll();
     })
-    .on("mouseenter", (_, d) => setHoverGroup(d.artistGroup.id))
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artistGroup.name} x ${d.userGroup.name}</strong><br>${pct(d.exposureShare)} cumulative exposure<br>target proportion ${pct(d.targetShare)}<br>${biasTickFormat(d.exposureBias)} exposure bias<br>${d3.format(",")(d.affectedUsers)} of ${d3.format(",")(d.users)} users affected`))
+    .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artistGroup.name} x ${d.userGroup.name}</strong><br>${pct(d.exposureShare)} exposure share<br>${fmt(d.normalizedUserExposure, 4)} exposure per user<br>target proportion ${pct(d.targetShare)}<br>${biasTickFormat(d.exposureBias)} exposure bias<br>${d3.format(",")(d.affectedUsers)} of ${d3.format(",")(d.users)} users affected`))
     .on("mouseleave", () => {
       hideTip();
       clearHover();
     });
 
   cells.append("circle")
-    .attr("r", (d) => radius(d.exposureShare))
+    .attr("r", (d) => radius(d.normalizedUserExposure))
     .attr("fill", (d) => colorForGroup(d.artistGroup))
     .attr("fill-opacity", 0.82)
     .attr("stroke", (d) => d.artistGroup.id === state.focusGroupId && d.userGroup.id === state.focusUserGroupId ? colors.ink : "rgba(31,37,40,0.34)")
     .attr("stroke-width", (d) => d.artistGroup.id === state.focusGroupId && d.userGroup.id === state.focusUserGroupId ? 2 : 1);
 
   cells.append("circle")
-    .attr("r", (d) => Math.max(1, radius(d.exposureShare) - 1.2))
+    .attr("r", (d) => Math.max(1, radius(d.normalizedUserExposure) - 1.2))
     .attr("fill", (d) => d.userGroup.id === "all-users" ? "transparent" : `url(#${userPatternId(d.userGroup)})`)
     .attr("pointer-events", "none");
 }
@@ -3790,41 +3968,63 @@ function renderUserArtistOutcomeChart() {
   }
   const frame = squareChartFrame("#userArtistOutcomeChart", { top: 16, right: 22, bottom: 36, left: 48 });
   addUserPatternDefs(frame.svg, state.userGroups, colors.ink);
-  const popularityExtent = d3.extent(rows, (d) => d.popularityBias);
-  const popularityMaxAbs = Math.max(Math.abs(popularityExtent[0] || 0), Math.abs(popularityExtent[1] || 0), 0.0001);
-  const x = d3.scaleLinear().domain([-popularityMaxAbs, popularityMaxAbs]).nice().range([0, frame.innerWidth]);
-  const ndcgExtent = d3.extent(rows, (d) => d.ndcg);
-  if (ndcgExtent[0] === ndcgExtent[1]) {
-    ndcgExtent[0] = Math.max(0, ndcgExtent[0] - 0.02);
-    ndcgExtent[1] = Math.min(1, ndcgExtent[1] + 0.02);
+  const hasActivityData = rows.some((row) => row.hasUserActivity);
+  if (!hasActivityData && state.userPlotX === "userActivity") state.userPlotX = "popularityBias";
+  if (els.userPlotX) {
+    els.userPlotX.value = state.userPlotX;
+    [...els.userPlotX.options].forEach((option) => {
+      if (option.value === "userActivity") option.disabled = !hasActivityData;
+    });
   }
-  const y = d3.scaleLinear().domain(ndcgExtent).nice().range([frame.innerHeight, 0]);
+  if (els.userPlotY) els.userPlotY.value = state.userPlotY;
+  const xAxis = userPlotAxes.x[state.userPlotX] || userPlotAxes.x.popularityBias;
+  const yAxis = userPlotAxes.y[state.userPlotY] || userPlotAxes.y.ndcg;
+  const domainFor = (axis, values) => {
+    const extent = d3.extent(values.filter((value) => Number.isFinite(value)));
+    if (!Number.isFinite(extent[0]) || !Number.isFinite(extent[1])) return [0, 1];
+    if (axis === userPlotAxes.x.popularityBias || axis === userPlotAxes.y.popularityBias) {
+      const maxAbs = Math.max(Math.abs(extent[0]), Math.abs(extent[1]), 0.0001);
+      return [-maxAbs, maxAbs];
+    }
+    if (extent[0] === extent[1]) {
+      const pad = Math.max(Math.abs(extent[0]) * 0.08, axis === userPlotAxes.y.ndcg || axis === userPlotAxes.y.longTailRatio ? 0.02 : 0.0001);
+      return [Math.max(0, extent[0] - pad), extent[1] + pad];
+    }
+    const pad = (extent[1] - extent[0]) * 0.08;
+    return [Math.max(0, extent[0] - pad), extent[1] + pad];
+  };
+  const xValue = (row) => num(xAxis.value(row), 0);
+  const yValue = (row) => num(yAxis.value(row), 0);
+  const x = d3.scaleLinear().domain(domainFor(xAxis, rows.map(xValue))).nice().range([0, frame.innerWidth]);
+  const y = d3.scaleLinear().domain(domainFor(yAxis, rows.map(yValue))).nice().range([frame.innerHeight, 0]);
   const r = exposureRadiusScale(d3.max(rows, (d) => d.exposureShare), [5, 18]);
   const allUsers = rows.find((row) => row.group.id === "all-users");
 
   frame.g.append("g").attr("class", "grid").call(d3.axisLeft(y).ticks(4).tickSize(-frame.innerWidth).tickFormat(""));
   frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(4));
-  frame.g.append("g").attr("class", "axis").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).ticks(4).tickFormat(d3.format("+.2%")));
-  addAxisLabels(frame, "popularity bias", "NDCG@10");
+  frame.g.append("g").attr("class", "axis").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).ticks(4).tickFormat(xAxis.format));
+  frame.g.select(".axis").call(d3.axisLeft(y).ticks(4).tickFormat(yAxis.format));
+  addAxisLabels(frame, xAxis.label, yAxis.label);
 
   if (allUsers) {
     frame.g.append("line")
-      .attr("x1", x(allUsers.popularityBias)).attr("x2", x(allUsers.popularityBias))
+      .attr("x1", x(xValue(allUsers))).attr("x2", x(xValue(allUsers)))
       .attr("y1", 0).attr("y2", frame.innerHeight)
       .attr("stroke", colors.avgInk).attr("stroke-dasharray", "4 4");
     frame.g.append("line")
       .attr("x1", 0).attr("x2", frame.innerWidth)
-      .attr("y1", y(allUsers.ndcg)).attr("y2", y(allUsers.ndcg))
+      .attr("y1", y(yValue(allUsers))).attr("y2", y(yValue(allUsers)))
       .attr("stroke", colors.avgInk).attr("stroke-dasharray", "4 4");
   }
 
   frame.g.selectAll("circle.user-outcome-dot").data(rows).join("circle")
     .attr("class", "user-outcome-dot")
     .attr("data-linked", "true")
+    .attr("data-group-id", () => focusGroup().id)
     .attr("data-user-group-id", (d) => d.group.id)
     .attr("data-base-opacity", 0.92)
-    .attr("cx", (d) => x(d.popularityBias))
-    .attr("cy", (d) => y(d.ndcg))
+    .attr("cx", (d) => x(xValue(d)))
+    .attr("cy", (d) => y(yValue(d)))
     .attr("r", (d) => r(d.exposureShare))
     .attr("fill", (d) => d.group.id === "all-users" ? colors.avg : `url(#${userPatternId(d.group)})`)
     .attr("fill-opacity", 0.92)
@@ -3834,13 +4034,17 @@ function renderUserArtistOutcomeChart() {
       state.focusUserGroupId = state.focusUserGroupId === d.group.id ? "all-users" : d.group.id;
       renderAll();
     })
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.group.name}</strong><br>popularity bias ${d3.format("+.2%")(d.popularityBias)}<br>${pct(d.exposureShare)} cumulative exposure<br>NDCG@10 ${fmt(d.ndcg)}<br>${d3.format(",")(d.users)} users`))
-    .on("mouseleave", hideTip);
+    .on("mouseenter", (_, d) => setHoverArtistUserPair(focusGroup().id, d.group.id))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.group.name}</strong><br>${xAxis.label}: ${xAxis.format(xValue(d))}<br>${yAxis.label}: ${yAxis.format(yValue(d))}<br>${pct(d.exposureShare)} exposure share<br>${pct(d.longTailRatio)} long-tail ratio<br>${d3.format(",")(d.users)} users`))
+    .on("mouseleave", () => {
+      hideTip();
+      clearHover();
+    });
 
   frame.g.selectAll("text.user-outcome-label").data(rows).join("text")
     .attr("class", "user-outcome-label")
-    .attr("x", (d) => Math.min(frame.innerWidth - 42, x(d.popularityBias) + r(d.exposureShare) + 4))
-    .attr("y", (d) => y(d.ndcg) + 3)
+    .attr("x", (d) => Math.min(frame.innerWidth - 42, x(xValue(d)) + r(d.exposureShare) + 4))
+    .attr("y", (d) => y(yValue(d)) + 3)
     .attr("fill", colors.muted)
     .attr("font-size", 9)
     .attr("font-weight", 700)
@@ -3867,7 +4071,7 @@ function renderUserArtistEvolution() {
       values: iterations.map((iteration) => ({
         artistGroup,
         userGroup,
-        ...userArtistRelationWithBaseline(model, artistGroup, userGroup, iteration)
+        ...cumulativeUserArtistRelationWithBaseline(model, artistGroup, userGroup, iteration)
       }))
     }));
   });
@@ -3900,7 +4104,7 @@ function renderUserArtistEvolution() {
       state.selectedIteration = iteration;
       renderAll();
     });
-  addAxisLabels(frame, "iterations", "exposure bias");
+  addAxisLabels(frame, "iterations", "cumulative exposure bias");
 
   const hitWidth = Math.max(28, Math.min(72, x.step() * 0.58));
   frame.g.selectAll("rect.user-active-iteration-band").data([latestIteration(model)]).join("rect")
@@ -3950,7 +4154,7 @@ function renderUserArtistEvolution() {
     .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
     .on("mousemove", (event, d) => {
       const last = d.values[d.values.length - 1];
-      showTip(event, `<strong>${d.userGroup.name}</strong><br>Creator group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${last.users} users; target ${pct(last.targetShare)}<br>Latest iteration: ${last.iteration}<br>${biasTickFormat(last.exposureBias)} exposure bias<br>${pct(last.exposureShare)} cumulative exposure`);
+      showTip(event, `<strong>${d.userGroup.name}</strong><br>Creator group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${last.users} users; target ${pct(last.targetShare)}<br>Latest iteration: ${last.iteration}<br>${last.cumulativeIterations} iterations accumulated<br>${biasTickFormat(last.exposureBias)} cumulative exposure bias<br>${pct(last.exposureShare)} cumulative exposure`);
     })
     .on("mouseleave", () => {
       hideTip();
@@ -3979,7 +4183,7 @@ function renderUserArtistEvolution() {
       renderAll();
     })
     .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.userGroup.name}</strong><br>Creator group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${d.users} users; target ${pct(d.targetShare)}<br>Iteration: ${d.iteration}<br>${biasTickFormat(d.exposureBias)} exposure bias<br>${pct(d.exposureShare)} cumulative exposure`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.userGroup.name}</strong><br>Creator group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${d.users} users; target ${pct(d.targetShare)}<br>Iteration: ${d.iteration}<br>${d.cumulativeIterations} iterations accumulated<br>${biasTickFormat(d.exposureBias)} cumulative exposure bias<br>${pct(d.exposureShare)} cumulative exposure`))
     .on("mouseleave", () => {
       hideTip();
       clearHover();
@@ -4349,6 +4553,14 @@ els.atlasRelativeEncoding?.addEventListener("change", () => {
 els.targetDistribution?.addEventListener("change", () => {
   state.targetDistribution = els.targetDistribution.value;
   renderAll();
+});
+els.userPlotX?.addEventListener("change", () => {
+  state.userPlotX = els.userPlotX.value;
+  renderUserArtistOutcomeChart();
+});
+els.userPlotY?.addEventListener("change", () => {
+  state.userPlotY = els.userPlotY.value;
+  renderUserArtistOutcomeChart();
 });
 els.sketchX?.addEventListener("change", () => {
   state.sketchX = els.sketchX.value;
