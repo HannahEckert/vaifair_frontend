@@ -835,7 +835,7 @@ function formatAtlasCellLabel(cell) {
   return `${atlasDim(cell.xKey).format(cell.x)} / ${atlasDim(cell.yKey).format(cell.y)}`;
 }
 
-function shortLabel(value, maxLength = 9) {
+function shortLabel(value, maxLength = 8) {
   const label = String(value ?? "");
   return label.length > maxLength ? `${label.slice(0, maxLength)}.` : label;
 }
@@ -845,7 +845,7 @@ function shortAxisTick(dim, value) {
 }
 
 function canCreateAtlasGroup(cell) {
-  return Boolean(cell.artists && cell.artistRows?.length);
+  return Boolean((cell.artistRows || []).length);
 }
 
 function prepareAggregatedModel(rawModel) {
@@ -2847,7 +2847,7 @@ function renderProviderGlyphs() {
   const frame = chartFrame("#providerGlyphs", { top: 8, right: 10, bottom: 68, left: 76 });
   const x = d3.scaleBand().domain(artists.map((d) => d.label)).range([0, frame.innerWidth]).padding(0.15);
   const y = d3.scaleBand().domain(groups.map((d) => d.id)).range([0, frame.innerHeight]).padding(0.22);
-  const shortLabel = (label) => label.length > 13 ? `${label.slice(0, 12)}.` : label;
+  const shortLabel = (label) => label.length > 8 ? `${label.slice(0, 8)}.` : label;
 
   frame.g.append("g").attr("class", "grid")
     .selectAll("line.rank-column")
@@ -3056,7 +3056,7 @@ function renderSetOverlap() {
   frame.g.append("g")
     .attr("class", "axis artist-tick")
     .attr("transform", `translate(0,${frame.innerHeight})`)
-    .call(d3.axisBottom(x).tickSize(0).tickFormat((label) => label.length > 13 ? `${label.slice(0, 12)}.` : label))
+    .call(d3.axisBottom(x).tickSize(0).tickFormat((label) => label.length > 8 ? `${label.slice(0, 8)}.` : label))
     .selectAll("text")
     .attr("class", "linked-label")
     .attr("data-linked", "true")
@@ -3639,7 +3639,7 @@ function renderArtistRepresentativenessAtlas() {
     .style("cursor", (d) => canCreateAtlasGroup(d) ? "pointer" : "default")
     .on("click", (event, d) => {
       event.stopPropagation();
-      if (canCreateAtlasGroup(d)) addArtistGroupFromCell(d);
+      addArtistGroupFromCell(d);
     })
     .on("contextmenu", (event, d) => {
       event.preventDefault();
@@ -3708,6 +3708,19 @@ function renderArtistRepresentativenessAtlas() {
     .on("click", (event, d) => {
       event.stopPropagation();
       addArtistGroupFromCell(d);
+    })
+    .on("contextmenu", (event, d) => {
+      event.preventDefault();
+      openArtistContextMenu(event, (d.artistRows || []).map((artist) => artist.artist));
+    })
+    .on("mouseenter", (event) => {
+      const groupId = event.currentTarget.parentNode?.dataset.groupIds?.split(",").filter(Boolean)[0];
+      if (groupId) setHoverGroup(groupId);
+    })
+    .on("mousemove", (event, d) => showTip(event, `<strong>${formatAtlasCellLabel(d)}</strong><br>${d.artists} creators, ${d.exposedArtists || 0} exposed<br>catalog ${pct(d.catalogShare)} / ${d3.format(",")(Math.round(d.catalogTracks))} tracks<br>training ${pct(d.trainingShare)} / ${d3.format(",")(Math.round(d.trainingCount))} interactions<br>recommendation ${pct(d.recShare)} / ${fmt(d.recExposure)} share<br>target ${state.targetDistribution}<br>absolute gap ${d3.format("+.1%")(d.gapTarget ?? targetGap(d))}<br>proportional gap ${d3.format("+.0%")(d.proportionalGap || 0)}<br>within-group SD ${d3.format(".2%")(d.gapStd || 0)}<br>creator gap range ${d3.format("+.1%")(d.gapMin || 0)} to ${d3.format("+.1%")(d.gapMax || 0)}${canCreateAtlasGroup(d) ? "<br><small>click to create creator group</small>" : ""}`))
+    .on("mouseleave", () => {
+      hideTip();
+      clearHover();
     });
   applyLinkedHover();
 }
@@ -3772,7 +3785,7 @@ function renderArtistBaselineBars() {
   const iteration = latestIteration(model);
   const rows = artistDistributionCells(model, iteration)
     .sort((a, b) => d3.descending(a.recShare, b.recShare))
-    .slice(0, 12);
+    .slice(0, 8);
   const frame = chartFrame("#userScatter", { top: 16, right: 20, bottom: 72, left: 54 });
   const x = d3.scaleBand().domain(rows.map((d) => `${d.country}/${d.gender}`)).range([0, frame.innerWidth]).padding(0.18);
   const y = d3.scaleLinear().domain([0, d3.max(rows, (d) => Math.max(d.catalogShare, d.trainingShare, d.recShare)) || 1]).nice().range([frame.innerHeight, 0]);
@@ -3838,7 +3851,7 @@ function renderArtistExposureRank() {
   const y = d3.scaleBand().domain(rows.map((d) => d.artist)).range([0, frame.innerHeight]).padding(0.18);
   const x = d3.scaleLinear().domain([0, d3.max(rows, (d) => d.exposure) || 1]).nice().range([0, frame.innerWidth]);
   frame.g.append("g").attr("class", "grid").call(d3.axisBottom(x).ticks(4).tickSize(frame.innerHeight).tickFormat(""));
-  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).tickSize(0).tickFormat((label) => label.length > 17 ? `${label.slice(0, 16)}.` : label));
+  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).tickSize(0).tickFormat((label) => label.length > 8 ? `${label.slice(0, 8)}.` : label));
   frame.g.append("g").attr("class", "axis").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).ticks(4));
   addAxisLabels(frame, "recommendation exposure", "creator");
   frame.g.selectAll("rect.artist-rank").data(rows).join("rect")
