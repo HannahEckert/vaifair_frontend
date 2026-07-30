@@ -55,7 +55,11 @@ const countryNames = {
   UA: "Ukraine", UK: "United Kingdom", US: "United States", UY: "Uruguay", UZ: "Uzbekistan",
   VA: "Vatican City", VE: "Venezuela", VN: "Vietnam", ZA: "South Africa"
 };
-const countryAliases = { SP: "ES", SPAIN: "ES", ENGLAND: "UK", BRITAIN: "UK", GB: "UK", GBR: "UK", USA: "US", AMERICA: "US" };
+const countryAliases = {
+  SP: "ES", SPAIN: "ES",
+  ENGLAND: "UK", BRITAIN: "UK", "GREAT BRITAIN": "UK", "UNITED KINGDOM": "UK", GB: "UK", GBR: "UK",
+  USA: "US", AMERICA: "US", "UNITED STATES": "US", "UNITED STATES OF AMERICA": "US", US: "US"
+};
 const countryRegions = {
   AR: "Americas", BB: "Americas", BR: "Americas", BS: "Americas", CA: "Americas", CL: "Americas", CO: "Americas", CR: "Americas", CU: "Americas", JM: "Americas", MX: "Americas", PE: "Americas", PY: "Americas", SV: "Americas", US: "Americas", UY: "Americas", VE: "Americas",
   AT: "Europe", BA: "Europe", BE: "Europe", BG: "Europe", BY: "Europe", CH: "Europe", CZ: "Europe", DE: "Europe", DK: "Europe", EE: "Europe", ES: "Europe", FI: "Europe", FR: "Europe", GR: "Europe", HR: "Europe", HU: "Europe", IE: "Europe", IS: "Europe", IT: "Europe", LT: "Europe", LV: "Europe", MC: "Europe", MK: "Europe", MT: "Europe", NL: "Europe", NO: "Europe", PL: "Europe", PT: "Europe", RO: "Europe", RS: "Europe", RU: "Europe", SE: "Europe", SI: "Europe", SK: "Europe", UA: "Europe", UK: "Europe", VA: "Europe",
@@ -408,8 +412,8 @@ function addAxisLabels(frame, xLabel, yLabel) {
 function buildCountryOptions(models) {
   const codes = new Set();
   models.forEach((model) => {
-    model.users.forEach((user) => codes.add(String(user.country).toUpperCase()));
-    model.tracks.forEach((track) => codes.add(String(track.country).toUpperCase()));
+    model.users.forEach((user) => codes.add(countryCode(user.country)));
+    model.tracks.forEach((track) => codes.add(countryCode(track.country)));
   });
   state.countryOptions = [...codes].filter(Boolean).sort().map((code) => ({
     code,
@@ -701,7 +705,7 @@ function compareAtlasCountries(a, b) {
 const atlasDimensions = {
   country: {
     label: "creator country",
-    value: (artist) => String(artist.country || "unknown").toUpperCase(),
+    value: (artist) => countryCode(artist.country || "unknown"),
     format: countryLabel,
     order: (a, b) => d3.ascending(countryLabel(a), countryLabel(b))
   },
@@ -825,7 +829,7 @@ function normalizeTrackRow(track) {
     track_id: cleanId(track.track_id ?? track.item_id),
     artist: track.artist || "unknown creator",
     title: track.title || track.track_title || track.item_title || "",
-    country: String(track.country || "unknown").toUpperCase(),
+    country: countryCode(track.country || "unknown"),
     gender: track.gender || "unknown"
   };
 }
@@ -835,7 +839,7 @@ function firstTrackForArtist(tracks, artistName, fallback = {}) {
     track_id: `artist:${artistName}`,
     artist: artistName,
     title: artistName,
-    country: String(fallback.country || fallback.artist_country || "unknown").toUpperCase(),
+    country: countryCode(fallback.country || fallback.artist_country || "unknown"),
     gender: fallback.gender || fallback.artist_gender || "unknown"
   };
 }
@@ -874,7 +878,7 @@ function prepareAggregatedModel(rawModel) {
       const exposureRow = artistExposureStats.get(track.artist) || {};
       artistCatalog.set(track.artist, {
         artist: track.artist,
-        country: String(exposureRow.country || track.country || "unknown").toUpperCase(),
+        country: countryCode(exposureRow.country || track.country || "unknown"),
         gender: exposureRow.gender || track.gender || "unknown",
         language: artistLanguages.get(track.artist) || "",
         trackIds: new Set(),
@@ -891,7 +895,7 @@ function prepareAggregatedModel(rawModel) {
     if (!artistCatalog.has(artistName)) {
       artistCatalog.set(artistName, {
         artist: artistName,
-        country: String(row.country || "unknown").toUpperCase(),
+        country: countryCode(row.country || "unknown"),
         gender: row.gender || "unknown",
         language: artistLanguages.get(artistName) || "",
         trackIds: new Set([`artist:${artistName}`]),
@@ -913,7 +917,7 @@ function prepareAggregatedModel(rawModel) {
   const statsByUser = new Map(rawArray(rawModel.userStatistics || rawModel.user_statistics)
     .map((row) => [cleanId(row.user_id), row]));
   const demographics = new Map(rawArray(rawModel.demographics || rawModel.users).map((user) => [cleanId(user.user_id), {
-    country: String(user.country || user.user_country || "unknown").toUpperCase(),
+    country: countryCode(user.country || user.user_country || "unknown"),
     age: num(user.age ?? user.user_age, null),
     gender: user.gender || user.user_gender || "unknown",
     user_id: cleanId(user.user_id)
@@ -921,7 +925,7 @@ function prepareAggregatedModel(rawModel) {
   statsByUser.forEach((row, userId) => {
     if (!demographics.has(userId)) {
       demographics.set(userId, {
-        country: String(row.user_country || "unknown").toUpperCase(),
+        country: countryCode(row.user_country || "unknown"),
         age: num(row.user_age, null),
         gender: row.user_gender || "unknown",
         user_id: userId
@@ -985,7 +989,7 @@ function prepareAggregatedModel(rawModel) {
         const track = {
           ...baseTrack,
           artist: artistName,
-          country: String(row.artist_country || artistMeta?.country || baseTrack.country || "unknown").toUpperCase(),
+          country: countryCode(row.artist_country || artistMeta?.country || baseTrack.country || "unknown"),
           gender: row.artist_gender || artistMeta?.gender || baseTrack.gender || "unknown"
         };
         const exposure = num(row.exposure, 1 / Math.log2(1 + num(row.rank, 1)));
@@ -1323,7 +1327,7 @@ function groupMatches(group, user, model = activeModel()) {
     if (group.gender === "m" && !gender.startsWith("m")) return false;
     if (group.gender === "o" && !(gender.startsWith("o") || gender === "other")) return false;
   }
-  if (group.countries.length && !group.countries.includes(String(user.country).toUpperCase())) return false;
+  if (group.countries.length && !group.countries.includes(countryCode(user.country))) return false;
   if (group.continent && group.continent !== "any" && continentValue(user) !== group.continent) return false;
   if (group.language && !matchesLanguage(user, group.language)) return false;
   if (group.popularity && group.popularity !== "any" && popularityBand(user.trainPopularity, model?.popularityThresholds?.user) !== group.popularity) return false;
@@ -1340,7 +1344,7 @@ function userGroupMatches(group, user, model = activeModel()) {
     if (group.gender === "m" && !gender.startsWith("m")) return false;
     if (group.gender === "o" && !(gender.startsWith("o") || gender === "other")) return false;
   }
-  if (group.countries.length && !group.countries.includes(String(user.country).toUpperCase())) return false;
+  if (group.countries.length && !group.countries.includes(countryCode(user.country))) return false;
   if (group.continent && group.continent !== "any" && continentValue(user) !== group.continent) return false;
   if (group.language && !matchesLanguage(user, group.language)) return false;
   if (group.popularity && group.popularity !== "any" && popularityBand(user.trainPopularity, model?.popularityThresholds?.user) !== group.popularity) return false;
@@ -1371,7 +1375,7 @@ function providerMatchesGroup(group, provider, model = activeModel()) {
     if (selected === "o" && gender !== "o") return false;
     if (!["f", "m", "o"].includes(selected) && gender !== selected) return false;
   }
-  if (group.countries.length && !group.countries.includes(String(provider.country).toUpperCase())) return false;
+  if (group.countries.length && !group.countries.includes(countryCode(provider.country))) return false;
   if (group.continent && group.continent !== "any" && continentValue(provider) !== group.continent) return false;
   if (group.language && !matchesLanguage(provider, group.language)) return false;
   if (group.popularity && group.popularity !== "any" && popularityBand(provider.trainingPopularity || provider.trainPopularity, model?.popularityThresholds?.creator) !== group.popularity) return false;
@@ -1664,7 +1668,7 @@ function artistDistributionCells(model, iteration, xKey = "country", yKey = "gen
       xKey,
       yKey,
       artistRows: value.artistRows,
-      country: xKey === "country" ? x : (yKey === "country" ? y : String(first.country || "unknown").toUpperCase()),
+      country: xKey === "country" ? x : (yKey === "country" ? y : countryCode(first.country || "unknown")),
       gender: xKey === "gender" ? x : (yKey === "gender" ? y : genderCode(first.gender)),
       artists: value.artists,
       catalogTracks: value.catalogTracks,
@@ -2708,7 +2712,9 @@ function renderArtistScatter() {
       trainingPopularity: num(exposureRow?.trainingPopularity ?? exposureRow?.trainPopularity ?? artist.trainingPopularity ?? artist.trainPopularity, 0.0001),
       exposure: num(exposureRow?.exposure, 0)
     };
-  });
+  })
+    .sort((a, b) => d3.descending(a.exposure, b.exposure))
+    .slice(0, 260);
   const rows = [...new Map([...topRows, ...focusedRows].map((d) => [creatorKey(d), d])).values()];
   const frame = chartFrame("#artistScatter", { top: 10, right: 86, bottom: 46, left: 58 });
   if (!rows.length) {
@@ -3426,7 +3432,6 @@ function renderArtistRepresentativenessAtlas() {
   const iteration = latestIteration(model);
   const node = document.querySelector("#groupLens");
   if (els.targetDistribution) els.targetDistribution.value = state.targetDistribution;
-  if (state.atlasY === "country") state.atlasY = "gender";
   if (els.atlasY) els.atlasY.value = state.atlasY;
   const xDim = atlasDim(state.atlasX);
   const yDim = atlasDim(state.atlasY);
@@ -3525,10 +3530,16 @@ function renderArtistRepresentativenessAtlas() {
     gapMax: 0,
     exposedArtists: 0
   }));
-  const atlasMargin = { top: state.atlasGrouping === "none" ? 48 : 82, right: 62, bottom: 42, left: 56 };
-  const targetCellHeight = state.atlasY === "gender" ? 36 : 32;
-  const targetRowGap = yValues.length > 8 ? 3 : 5;
-  const targetPlotHeight = Math.max(68, Math.min(340, (yValues.length * targetCellHeight) + (Math.max(0, yValues.length - 1) * targetRowGap)));
+  const denseRows = yValues.length > 8;
+  const atlasMargin = {
+    top: state.atlasGrouping === "none" ? 48 : 82,
+    right: 62,
+    bottom: 42,
+    left: state.atlasY === "country" ? 92 : 56
+  };
+  const targetCellHeight = state.atlasY === "gender" ? 36 : (denseRows ? 19 : 30);
+  const targetRowGap = denseRows ? 2 : 5;
+  const targetPlotHeight = Math.max(68, Math.min(560, (yValues.length * targetCellHeight) + (Math.max(0, yValues.length - 1) * targetRowGap)));
   node.style.flex = "0 0 auto";
   node.style.height = `${atlasMargin.top + targetPlotHeight + atlasMargin.bottom}px`;
   const frame = chartFrame("#groupLens", atlasMargin);
@@ -3551,7 +3562,7 @@ function renderArtistRepresentativenessAtlas() {
     over: "#3f7f93"
   };
   const gapColor = d3.scaleDiverging([-maxGap, 0, maxGap], [biasColors.under, biasColors.neutral, biasColors.over]);
-  const cellHeight = Math.min(y.bandwidth(), state.atlasY === "gender" ? 36 : 32);
+  const cellHeight = Math.min(y.bandwidth(), state.atlasY === "gender" ? 36 : (denseRows ? 18 : 30));
   const barHeight = Math.max(9, cellHeight * 0.52);
   const barWidth = Math.max(2, Math.min(6, x.bandwidth() * 0.16));
   const globalBarScale = d3.scaleLinear().domain([0, state.atlasRelativeEncoding ? 1 : maxAbsolute]).range([0, barHeight]);
@@ -3730,12 +3741,6 @@ function renderArtistRepresentativenessAtlas() {
   };
   const clickAtlasCell = (event, d) => {
     event.stopPropagation();
-    console.log("[VAIFAIR] atlas cell click received", {
-      label: formatAtlasCellLabel(d),
-      rows: (d.artistRows || []).length,
-      xKey: d.xKey,
-      yKey: d.yKey
-    });
     addArtistGroupFromCell(d);
   };
   const nodes = frame.g.selectAll("g.artist-atlas-cell").data(cells).join("g")
@@ -4307,19 +4312,7 @@ function addArtistGroupFromCell(cell) {
   const rows = cell.artistRows || [];
   const names = [...new Set(rows.map(creatorName).filter(Boolean))];
   const keys = [...new Set(names.map(creatorKey).filter(Boolean))];
-  console.groupCollapsed("[VAIFAIR] intersection cell clicked");
-  console.log("cell", {
-    label: formatAtlasCellLabel(cell),
-    xKey: cell.xKey,
-    x: cell.x,
-    yKey: cell.yKey,
-    y: cell.y,
-    creators: names.length
-  });
-  console.log("selected creators", names);
-  console.groupEnd();
   if (!names.length) {
-    console.warn("[VAIFAIR] no creators in selected intersection cell", cell);
     return;
   }
   const id = `g-${Date.now()}`;
@@ -4346,12 +4339,6 @@ function addArtistGroupFromCell(cell) {
   });
   state.focusGroupId = id;
   state.selectedArtistKeys = new Set(names);
-  console.log("[VAIFAIR] created creator group from cell", {
-    id,
-    name: formatAtlasCellLabel(cell),
-    creators: names.length,
-    totalGroups: state.groups.length
-  });
   renderAll();
 }
 
