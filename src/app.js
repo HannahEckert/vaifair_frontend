@@ -358,6 +358,12 @@ function motionDuration(animate = false) {
   return animate && !reduced ? 460 : 0;
 }
 
+const chartMotionSnapshots = new Map();
+
+function previousMotionPoint(snapshot, seriesId, iteration) {
+  return snapshot?.get(seriesId)?.points?.get(iteration);
+}
+
 function chartFrame(selector, margin = { top: 20, right: 24, bottom: 34, left: 48 }) {
   const node = document.querySelector(selector);
   node.innerHTML = "";
@@ -3340,6 +3346,7 @@ function renderUserPanel() {
 function renderArtistTrajectory(animate = false) {
   const frame = chartFrame("#trajectoryChart", { top: 10, right: 34, bottom: 46, left: 58 });
   const duration = motionDuration(animate);
+  const previousSnapshot = chartMotionSnapshots.get("artistTrajectory");
   if (els.trajectoryRelativeEncoding) els.trajectoryRelativeEncoding.checked = state.trajectoryRelativeEncoding;
   const data = allCumulativeArtistMetrics().filter((row) => row.artists);
   const iterations = [...new Set(data.map((row) => row.iteration))].sort(d3.ascending);
@@ -3388,8 +3395,15 @@ function renderArtistTrajectory(animate = false) {
     .x((d) => x(d.iteration))
     .y((d) => y(trajectoryValue(d)))
     .curve(d3.curveCatmullRom.alpha(0.55));
+  const previousLine = (seriesId) => d3.line()
+    .x((d) => x(d.iteration))
+    .y((d) => previousMotionPoint(previousSnapshot, seriesId, d.iteration)?.y ?? y(trajectoryValue(d)))
+    .curve(d3.curveCatmullRom.alpha(0.55));
   [...grouped].forEach(([, rows]) => {
     const group = rows[0].group;
+    const seriesId = `${rows[0].modelId}-${rows[0].groupId}`;
+    const previousSeries = previousSnapshot?.get(seriesId);
+    const targetStroke = strokeForGroup(group);
     const isFocused = state.focusGroupId === "all" || group.id === state.focusGroupId;
     const path = frame.g.append("path")
       .datum(rows)
@@ -3397,13 +3411,13 @@ function renderArtistTrajectory(animate = false) {
       .attr("data-group-id", group.id)
       .attr("data-base-opacity", group.id === "all" ? 0.9 : (isFocused ? 0.9 : 0.28))
       .attr("fill", "none")
-      .attr("stroke", strokeForGroup(group))
+      .attr("stroke", duration ? (previousSeries?.color || targetStroke) : targetStroke)
       .attr("stroke-width", group.id === "all" ? 2.6 : (isFocused ? 3 : 1.8))
       .attr("stroke-dasharray", state.compare && rows[0].modelId !== state.activeModelId ? "5 5" : null)
       .attr("pointer-events", "stroke")
       .style("cursor", "pointer")
-      .attr("stroke-opacity", duration ? 0.08 : 1)
-      .attr("d", line)
+      .attr("stroke-opacity", duration ? 0.2 : 1)
+      .attr("d", duration && previousSeries ? previousLine(seriesId)(rows) : line(rows))
       .on("click", (event, lineRows) => {
         event.stopPropagation();
         const groupId = lineRows[0]?.group?.id;
@@ -3428,7 +3442,9 @@ function renderArtistTrajectory(animate = false) {
       path.transition()
         .duration(duration)
         .ease(d3.easeCubicOut)
-        .attr("stroke-opacity", 1);
+        .attr("stroke-opacity", 1)
+        .attr("stroke", targetStroke)
+        .attr("d", line(rows));
     }
   });
   const points = frame.g.selectAll("circle.iteration-point").data(data.filter((row) => row.iteration === activeIteration)).join("circle")
@@ -3437,9 +3453,9 @@ function renderArtistTrajectory(animate = false) {
     .attr("data-group-id", (d) => d.group.id)
     .attr("data-base-opacity", 0.95)
     .attr("cx", (d) => x(d.iteration))
-    .attr("cy", (d) => duration ? y(0) : y(trajectoryValue(d)))
-    .attr("r", (d) => d.group.id === state.focusGroupId || state.focusGroupId === "all" ? 4 : 2.6)
-    .attr("fill", (d) => strokeForGroup(d.group))
+    .attr("cy", (d) => duration ? (previousMotionPoint(previousSnapshot, `${d.modelId}-${d.groupId}`, d.iteration)?.y ?? y(trajectoryValue(d))) : y(trajectoryValue(d)))
+    .attr("r", (d) => duration ? (previousMotionPoint(previousSnapshot, `${d.modelId}-${d.groupId}`, d.iteration)?.r ?? 2.6) : (d.group.id === state.focusGroupId || state.focusGroupId === "all" ? 4 : 2.6))
+    .attr("fill", (d) => duration ? (previousMotionPoint(previousSnapshot, `${d.modelId}-${d.groupId}`, d.iteration)?.color || strokeForGroup(d.group)) : strokeForGroup(d.group))
     .attr("stroke", colors.paper)
     .attr("stroke-width", 1.5)
     .on("mouseenter", (_, d) => setHoverGroup(d.group.id))
@@ -3452,8 +3468,19 @@ function renderArtistTrajectory(animate = false) {
     points.transition()
       .duration(duration)
       .ease(d3.easeCubicOut)
-      .attr("cy", (d) => y(trajectoryValue(d)));
+      .attr("cy", (d) => y(trajectoryValue(d)))
+      .attr("r", (d) => d.group.id === state.focusGroupId || state.focusGroupId === "all" ? 4 : 2.6)
+      .attr("fill", (d) => strokeForGroup(d.group));
   }
+  chartMotionSnapshots.set("artistTrajectory", new Map([...grouped].map(([seriesId, rows]) => {
+    const group = rows[0].group;
+    const radius = group.id === state.focusGroupId || state.focusGroupId === "all" ? 4 : 2.6;
+    const color = strokeForGroup(group);
+    return [seriesId, {
+      color,
+      points: new Map(rows.map((row) => [row.iteration, { y: y(trajectoryValue(row)), r: radius, color }]))
+    }];
+  })));
   applyLinkedHover();
 }
 
@@ -4203,6 +4230,7 @@ function renderUserArtistEvolution(animate = false) {
   if (!node) return;
   if (els.userEvolutionRelativeEncoding) els.userEvolutionRelativeEncoding.checked = state.userEvolutionRelativeEncoding;
   const duration = motionDuration(animate);
+  const previousSnapshot = chartMotionSnapshots.get("userArtistEvolution");
   const iterations = currentIterations(model);
   const selectedArtistGroup = focusGroup();
   const artistGroups = artistRowsForGroup(model, selectedArtistGroup).length > 0 ? [selectedArtistGroup] : [];
@@ -4238,6 +4266,10 @@ function renderUserArtistEvolution(animate = false) {
   const line = d3.line()
     .x((d) => x(d.iteration))
     .y((d) => y(userEvolutionValue(d)))
+    .curve(d3.curveMonotoneX);
+  const previousLine = (seriesId) => d3.line()
+    .x((d) => x(d.iteration))
+    .y((d) => previousMotionPoint(previousSnapshot, seriesId, d.iteration)?.y ?? y(userEvolutionValue(d)))
     .curve(d3.curveMonotoneX);
 
   frame.g.append("g").attr("class", "grid").call(d3.axisLeft(y).ticks(4).tickSize(-frame.innerWidth).tickFormat(""));
@@ -4297,13 +4329,13 @@ function renderUserArtistEvolution(animate = false) {
     .attr("data-user-group-id", (d) => d.userGroup.id)
     .attr("data-base-opacity", (d) => d.artistGroup.id === state.focusGroupId || d.userGroup.id === state.focusUserGroupId ? 0.9 : 0.42)
     .attr("fill", "none")
-    .attr("stroke", (d) => colorForGroup(d.artistGroup))
+    .attr("stroke", (d) => duration ? (previousSnapshot?.get(d.id)?.color || colorForGroup(d.artistGroup)) : colorForGroup(d.artistGroup))
     .attr("stroke-width", (d) => d.artistGroup.id === state.focusGroupId && d.userGroup.id === state.focusUserGroupId ? 3.1 : 1.6)
     .attr("stroke-opacity", (d) => d.artistGroup.id === state.focusGroupId || d.userGroup.id === state.focusUserGroupId ? 0.9 : 0.42)
     .attr("stroke-dasharray", (d) => userLineDash(d.userGroup))
     .attr("pointer-events", "stroke")
     .style("cursor", "pointer")
-    .attr("d", (d) => line(d.values))
+    .attr("d", (d) => duration && previousSnapshot?.has(d.id) ? previousLine(d.id)(d.values) : line(d.values))
     .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
     .on("mousemove", (event, d) => {
       const last = d.values[d.values.length - 1];
@@ -4314,11 +4346,13 @@ function renderUserArtistEvolution(animate = false) {
       clearHover();
     });
   if (duration) {
-    lines.attr("stroke-opacity", 0.08)
+    lines.attr("stroke-opacity", 0.14)
       .transition()
       .duration(duration)
       .ease(d3.easeCubicOut)
-      .attr("stroke-opacity", (d) => d.artistGroup.id === state.focusGroupId || d.userGroup.id === state.focusUserGroupId ? 0.9 : 0.42);
+      .attr("stroke-opacity", (d) => d.artistGroup.id === state.focusGroupId || d.userGroup.id === state.focusUserGroupId ? 0.9 : 0.42)
+      .attr("stroke", (d) => colorForGroup(d.artistGroup))
+      .attr("d", (d) => line(d.values));
   }
 
   const flat = series.flatMap((s) => s.values);
@@ -4330,9 +4364,9 @@ function renderUserArtistEvolution(animate = false) {
     .attr("data-user-group-id", (d) => d.userGroup.id)
     .attr("data-base-opacity", 0.82)
     .attr("cx", (d) => x(d.iteration))
-    .attr("cy", (d) => duration ? y(0) : y(userEvolutionValue(d)))
-    .attr("r", (d) => pointRadius(d.exposureShare) + (d.iteration === latestIteration(model) ? 0.8 : 0))
-    .attr("fill", (d) => colorForGroup(d.artistGroup))
+    .attr("cy", (d) => duration ? (previousMotionPoint(previousSnapshot, `${d.artistGroup.id}--${d.userGroup.id}`, d.iteration)?.y ?? y(userEvolutionValue(d))) : y(userEvolutionValue(d)))
+    .attr("r", (d) => duration ? (previousMotionPoint(previousSnapshot, `${d.artistGroup.id}--${d.userGroup.id}`, d.iteration)?.r ?? 3.2) : (pointRadius(d.exposureShare) + (d.iteration === latestIteration(model) ? 0.8 : 0)))
+    .attr("fill", (d) => duration ? (previousMotionPoint(previousSnapshot, `${d.artistGroup.id}--${d.userGroup.id}`, d.iteration)?.color || colorForGroup(d.artistGroup)) : colorForGroup(d.artistGroup))
     .attr("fill-opacity", 0.82)
     .attr("stroke", (d) => d.userGroup.id === state.focusUserGroupId && d.artistGroup.id === state.focusGroupId ? colors.ink : "rgba(31,37,40,0.36)")
     .attr("stroke-width", (d) => d.userGroup.id === state.focusUserGroupId && d.artistGroup.id === state.focusGroupId ? 1.7 : 0.8)
@@ -4352,8 +4386,24 @@ function renderUserArtistEvolution(animate = false) {
     points.transition()
       .duration(duration)
       .ease(d3.easeCubicOut)
-      .attr("cy", (d) => y(userEvolutionValue(d)));
+      .attr("cy", (d) => y(userEvolutionValue(d)))
+      .attr("r", (d) => pointRadius(d.exposureShare) + (d.iteration === latestIteration(model) ? 0.8 : 0))
+      .attr("fill", (d) => colorForGroup(d.artistGroup));
   }
+  chartMotionSnapshots.set("userArtistEvolution", new Map(series.map((entry) => {
+    const color = colorForGroup(entry.artistGroup);
+    return [entry.id, {
+      color,
+      points: new Map(entry.values.map((row) => [
+        row.iteration,
+        {
+          y: y(userEvolutionValue(row)),
+          r: pointRadius(row.exposureShare) + (row.iteration === latestIteration(model) ? 0.8 : 0),
+          color
+        }
+      ]))
+    }];
+  })));
 
   applyLinkedHover();
 }
