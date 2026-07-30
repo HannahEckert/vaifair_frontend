@@ -269,7 +269,8 @@ function creatorKey(row) {
 }
 
 function creatorKeySet(names) {
-  return new Set((names || []).map((name) => creatorKey(name)).filter(Boolean));
+  const values = names instanceof Set ? [...names] : (Array.isArray(names) ? names : [names]);
+  return new Set(values.map((name) => creatorKey(name)).filter(Boolean));
 }
 
 function addToDist(dist, key, value = 1) {
@@ -2756,6 +2757,7 @@ function renderArtistScatter() {
       event.preventDefault();
       openArtistContextMenu(event, [d.artist]);
     });
+  const selectedCreatorKeys = creatorKeySet(state.selectedArtistKeys);
   providerPoints.each(function(d) {
     const radius = exposureRadiusScale(maxExposure, [3, 9])(d.exposure);
     const node = d3.select(this);
@@ -2765,7 +2767,7 @@ function renderArtistScatter() {
       .attr("fill", "none")
       .attr("stroke", "#fff")
       .attr("stroke-width", 0.8);
-    if (creatorKeySet(state.selectedArtistKeys).has(creatorKey(d))) {
+    if (selectedCreatorKeys.has(creatorKey(d))) {
       node.append("circle")
         .attr("class", "artist-selection-ring")
         .attr("r", radius + 3.2)
