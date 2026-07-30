@@ -1359,7 +1359,7 @@ function userGroupMemberships(user, model = activeModel()) {
 
 function providerMatchesGroup(group, provider, model = activeModel()) {
   if (group.id === "all" || group.userIds?.length) return false;
-  const explicitArtistMatch = creatorKeySet(group.artistNames).has(creatorKey(provider));
+  const explicitArtistMatch = creatorKeySet([...(group.creatorKeys || []), ...(group.artistNames || [])]).has(creatorKey(provider));
   const hasAttributeFilters = group.gender !== "any" || Boolean(group.countries?.length);
   if (explicitArtistMatch) return true;
   if (group.artistNames?.length && !hasAttributeFilters) return false;
@@ -1412,6 +1412,7 @@ function toggleSelectedArtist(artist, append = false) {
 
 function createArtistGroupFromSelection(artists, appendToFocusedGroup = false) {
   const names = [...new Set(artists.map(creatorName).filter(Boolean))];
+  const keys = names.map(creatorKey).filter(Boolean);
   if (!names.length) return;
   let group = appendToFocusedGroup
     ? state.groups.find((item) => item.id === state.focusGroupId && item.id !== "all")
@@ -1429,11 +1430,13 @@ function createArtistGroupFromSelection(artists, appendToFocusedGroup = false) {
       countries: [],
       ageMin: null,
       ageMax: null,
-      artistNames: []
+      artistNames: [],
+      creatorKeys: []
     };
     state.groups.push(group);
   }
   group.artistNames = [...new Set([...(group.artistNames || []), ...names])];
+  group.creatorKeys = [...new Set([...(group.creatorKeys || []), ...keys])];
   state.focusGroupId = group.id;
   state.selectedArtistKeys = new Set(group.artistNames);
   updateSelectedArtistsStatus();
@@ -2661,9 +2664,22 @@ function renderArtistScatter() {
   const maxExposure = d3.max(artists, (d) => d.exposure) || 1;
   const focusedGroup = focusGroup();
   const focusedKeys = new Set(artistRowsForGroup(model, focusedGroup).map(creatorKey));
+  const exposureByCreator = new Map(artists.map((artist) => [creatorKey(artist), artist]));
   const positiveRows = artists.filter((d) => d.exposure > 0);
   const topRows = positiveRows.sort((a, b) => d3.descending(a.exposure, b.exposure)).slice(0, 420);
-  const focusedRows = focusedGroup.id === "all" ? [] : positiveRows.filter((d) => focusedKeys.has(creatorKey(d)));
+  const focusedRows = focusedGroup.id === "all" ? [] : artistRowsForGroup(model, focusedGroup).map((artist) => {
+    const exposureRow = exposureByCreator.get(creatorKey(artist));
+    return {
+      ...artist,
+      ...exposureRow,
+      artist: creatorName(exposureRow || artist),
+      country: exposureRow?.country || artist.country,
+      gender: exposureRow?.gender || artist.gender,
+      trainPopularity: num(exposureRow?.trainPopularity ?? exposureRow?.trainingPopularity ?? artist.trainPopularity ?? artist.trainingPopularity, 0.0001),
+      trainingPopularity: num(exposureRow?.trainingPopularity ?? exposureRow?.trainPopularity ?? artist.trainingPopularity ?? artist.trainPopularity, 0.0001),
+      exposure: num(exposureRow?.exposure, 0)
+    };
+  });
   const rows = [...new Map([...topRows, ...focusedRows].map((d) => [creatorKey(d), d])).values()];
   const frame = chartFrame("#artistScatter", { top: 10, right: 86, bottom: 46, left: 58 });
   if (!rows.length) {
@@ -4227,8 +4243,12 @@ function renderUserArtistEvolution() {
 function addArtistGroupFromCell(cell) {
   if (!canCreateAtlasGroup(cell)) return;
   const names = [...new Set((cell.artistRows || []).map(creatorName).filter(Boolean))];
-  const signature = names.map(creatorKey).sort().join("\u001f");
-  const exists = state.groups.find((group) => (group.artistNames || []).map(creatorKey).sort().join("\u001f") === signature);
+  const keys = [...new Set(names.map(creatorKey).filter(Boolean))];
+  const signature = keys.slice().sort().join("\u001f");
+  const exists = state.groups.find((group) => {
+    const groupKeys = [...creatorKeySet([...(group.creatorKeys || []), ...(group.artistNames || [])])].sort();
+    return groupKeys.length === keys.length && groupKeys.join("\u001f") === signature;
+  });
   if (exists) {
     state.focusGroupId = exists.id;
     state.selectedArtistKeys = new Set(exists.artistNames || []);
@@ -4248,7 +4268,14 @@ function addArtistGroupFromCell(cell) {
     popularity: "any",
     ageMin: null,
     ageMax: null,
-    artistNames: names
+    artistNames: names,
+    creatorKeys: keys,
+    sourceCell: {
+      xKey: cell.xKey,
+      x: cell.x,
+      yKey: cell.yKey,
+      y: cell.y
+    }
   });
   state.focusGroupId = id;
   state.selectedArtistKeys = new Set(names);
