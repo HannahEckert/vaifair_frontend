@@ -26,6 +26,7 @@
   atlasX: "country",
   atlasY: "gender",
   atlasRelativeEncoding: true,
+  trajectoryRelativeEncoding: true,
   targetDistribution: "training",
   userPlotX: "popularityBias",
   userPlotY: "ndcg",
@@ -154,6 +155,7 @@ groupList: document.querySelector("#groupList"),
   atlasX: document.querySelector("#atlasXDimensionSelect"),
   atlasY: document.querySelector("#atlasYDimensionSelect"),
   atlasRelativeEncoding: document.querySelector("#atlasRelativeEncodingToggle"),
+  trajectoryRelativeEncoding: document.querySelector("#trajectoryRelativeEncodingToggle"),
   targetDistribution: document.querySelector("#targetDistributionSelect"),
   userPlotX: document.querySelector("#userPlotXSelect"),
   userPlotY: document.querySelector("#userPlotYSelect"),
@@ -3330,23 +3332,30 @@ function renderUserPanel() {
 
 function renderArtistTrajectory() {
   const frame = chartFrame("#trajectoryChart", { top: 10, right: 34, bottom: 46, left: 58 });
+  if (els.trajectoryRelativeEncoding) els.trajectoryRelativeEncoding.checked = state.trajectoryRelativeEncoding;
   const data = allCumulativeArtistMetrics().filter((row) => row.artists);
   const iterations = [...new Set(data.map((row) => row.iteration))].sort(d3.ascending);
   const x = d3.scalePoint().domain(iterations).range([0, frame.innerWidth]).padding(0.45);
   const activeIteration = latestIteration(activeModel());
-  const y = d3.scaleLinear().domain(paddedZeroDomain(data.map(targetGap), 0.002)).nice().range([frame.innerHeight, 0]);
+  const trajectoryValue = (row) => state.trajectoryRelativeEncoding ? proportionalTargetGap(row) : targetGap(row);
+  const trajectoryFormat = state.trajectoryRelativeEncoding ? d3.format("+.0%") : biasTickFormat;
+  const trajectoryLabel = state.trajectoryRelativeEncoding ? "proportional cumulative exposure gap" : "cumulative exposure bias";
+  const y = d3.scaleLinear()
+    .domain(paddedZeroDomain(data.map(trajectoryValue), state.trajectoryRelativeEncoding ? 0.08 : 0.002))
+    .nice()
+    .range([frame.innerHeight, 0]);
   frame.g.append("g").attr("class", "grid").call(d3.axisLeft(y).ticks(5).tickSize(-frame.innerWidth).tickFormat(""));
   frame.g.append("g")
     .attr("class", "axis iteration-axis")
     .attr("transform", `translate(0,${frame.innerHeight})`)
     .call(d3.axisBottom(x).tickFormat((d) => d));
-  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(5).tickFormat(biasTickFormat));
+  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(5).tickFormat(trajectoryFormat));
   frame.g.append("line")
     .attr("x1", 0).attr("x2", frame.innerWidth)
     .attr("y1", y(0)).attr("y2", y(0))
     .attr("stroke", colors.ink)
     .attr("stroke-opacity", 0.45);
-  addAxisLabels(frame, "iterations", "cumulative exposure bias");
+  addAxisLabels(frame, "iterations", trajectoryLabel);
 
   const step = iterations.length > 1 ? Math.abs(x(iterations[1]) - x(iterations[0])) : frame.innerWidth * 0.55;
   frame.g.selectAll("rect.iteration-band").data(iterations).join("rect")
@@ -3369,7 +3378,7 @@ function renderArtistTrajectory() {
   const grouped = d3.group(data, (d) => `${d.modelId}-${d.groupId}`);
   const line = d3.line()
     .x((d) => x(d.iteration))
-    .y((d) => y(targetGap(d)))
+    .y((d) => y(trajectoryValue(d)))
     .curve(d3.curveCatmullRom.alpha(0.55));
   [...grouped].forEach(([, rows]) => {
     const group = rows[0].group;
@@ -3400,7 +3409,7 @@ function renderArtistTrajectory() {
       .on("mousemove", (event, lineRows) => {
         const d = lineRows.find((row) => row.iteration === activeIteration) || lineRows[lineRows.length - 1];
         if (!d) return;
-        showTip(event, `<strong>${d.group.name}</strong><br>iteration ${d.iteration}<br>${d.cumulativeIterations} iterations accumulated<br>${d.artists} creators<br>target proportion ${pct(targetShare(d))}<br>cumulative recommendation exposure ${pct(d.recShare)}<br>${biasTickFormat(targetGap(d))} cumulative exposure bias`);
+        showTip(event, `<strong>${d.group.name}</strong><br>iteration ${d.iteration}<br>${d.cumulativeIterations} iterations accumulated<br>${d.artists} creators<br>target proportion ${pct(targetShare(d))}<br>cumulative recommendation exposure ${pct(d.recShare)}<br>${trajectoryFormat(trajectoryValue(d))} ${trajectoryLabel}`);
       })
       .on("mouseleave", () => {
         hideTip();
@@ -3413,13 +3422,13 @@ function renderArtistTrajectory() {
     .attr("data-group-id", (d) => d.group.id)
     .attr("data-base-opacity", 0.95)
     .attr("cx", (d) => x(d.iteration))
-    .attr("cy", (d) => y(targetGap(d)))
+    .attr("cy", (d) => y(trajectoryValue(d)))
     .attr("r", (d) => d.group.id === state.focusGroupId || state.focusGroupId === "all" ? 4 : 2.6)
     .attr("fill", (d) => strokeForGroup(d.group))
     .attr("stroke", colors.paper)
     .attr("stroke-width", 1.5)
     .on("mouseenter", (_, d) => setHoverGroup(d.group.id))
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.group.name}</strong><br>iteration ${d.iteration}<br>${d.cumulativeIterations} iterations accumulated<br>${d.artists} creators<br>target proportion ${pct(targetShare(d))}<br>cumulative recommendation exposure ${pct(d.recShare)}<br>${biasTickFormat(targetGap(d))} cumulative exposure bias`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.group.name}</strong><br>iteration ${d.iteration}<br>${d.cumulativeIterations} iterations accumulated<br>${d.artists} creators<br>target proportion ${pct(targetShare(d))}<br>cumulative recommendation exposure ${pct(d.recShare)}<br>${trajectoryFormat(trajectoryValue(d))} ${trajectoryLabel}`))
     .on("mouseleave", () => {
       hideTip();
       clearHover();
@@ -4339,7 +4348,7 @@ function addArtistGroupFromCell(cell) {
   });
   state.focusGroupId = id;
   state.selectedArtistKeys = new Set(names);
-  renderAll();
+  renderAfterCreatorGroupSelection();
 }
 
 function createPendingModelTab(request) {
@@ -4459,6 +4468,43 @@ function renderAll() {
   renderUserArtistOutcomeChart();
   renderUserArtistEvolution();
   renderTour();
+}
+
+function markFocusedAtlasCells() {
+  const model = activeModel();
+  const focused = focusGroup();
+  d3.selectAll(".artist-atlas-cell")
+    .classed("is-focused", function() {
+      const d = d3.select(this).datum();
+      return Boolean(focused && d && (d.artistRows || []).some((artist) => providerMatchesGroup(focused, artist, model)));
+    })
+    .select(".atlas-cell-bg")
+    .attr("stroke", function() {
+      const d = d3.select(this.parentNode).datum();
+      return focused && d && (d.artistRows || []).some((artist) => providerMatchesGroup(focused, artist, model)) ? colors.ink : colors.line;
+    })
+    .attr("stroke-width", function() {
+      const d = d3.select(this.parentNode).datum();
+      return focused && d && (d.artistRows || []).some((artist) => providerMatchesGroup(focused, artist, model)) ? 2 : 1;
+    });
+}
+
+function renderAfterCreatorGroupSelection() {
+  if (!state.models.length) return;
+  updateModelControls();
+  renderGroupControls();
+  updateSelectedArtistsStatus();
+  updateMetrics();
+  updateActiveSummary();
+  markFocusedAtlasCells();
+  requestAnimationFrame(() => {
+    renderArtistTrajectory();
+    renderArtistScatter();
+    renderUserArtistExposureBars();
+    renderUserArtistOutcomeChart();
+    renderUserArtistEvolution();
+    renderTour();
+  });
 }
 
 function addGroupFromControls() {
@@ -4668,6 +4714,10 @@ els.atlasY?.addEventListener("change", () => {
 els.atlasRelativeEncoding?.addEventListener("change", () => {
   state.atlasRelativeEncoding = els.atlasRelativeEncoding.checked;
   renderArtistRepresentativenessAtlas();
+});
+els.trajectoryRelativeEncoding?.addEventListener("change", () => {
+  state.trajectoryRelativeEncoding = els.trajectoryRelativeEncoding.checked;
+  renderArtistTrajectory();
 });
 els.targetDistribution?.addEventListener("change", () => {
   state.targetDistribution = els.targetDistribution.value;
