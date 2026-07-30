@@ -3676,6 +3676,12 @@ function renderArtistRepresentativenessAtlas() {
   };
   const clickAtlasCell = (event, d) => {
     event.stopPropagation();
+    console.log("[VAIFAIR] atlas cell click received", {
+      label: formatAtlasCellLabel(d),
+      rows: (d.artistRows || []).length,
+      xKey: d.xKey,
+      yKey: d.yKey
+    });
     addArtistGroupFromCell(d);
   };
   const nodes = frame.g.selectAll("g.artist-atlas-cell").data(cells).join("g")
@@ -4241,18 +4247,22 @@ function renderUserArtistEvolution() {
 }
 
 function addArtistGroupFromCell(cell) {
-  if (!canCreateAtlasGroup(cell)) return;
-  const names = [...new Set((cell.artistRows || []).map(creatorName).filter(Boolean))];
+  const rows = cell.artistRows || [];
+  const names = [...new Set(rows.map(creatorName).filter(Boolean))];
   const keys = [...new Set(names.map(creatorKey).filter(Boolean))];
-  const signature = keys.slice().sort().join("\u001f");
-  const exists = state.groups.find((group) => {
-    const groupKeys = [...creatorKeySet([...(group.creatorKeys || []), ...(group.artistNames || [])])].sort();
-    return groupKeys.length === keys.length && groupKeys.join("\u001f") === signature;
+  console.groupCollapsed("[VAIFAIR] intersection cell clicked");
+  console.log("cell", {
+    label: formatAtlasCellLabel(cell),
+    xKey: cell.xKey,
+    x: cell.x,
+    yKey: cell.yKey,
+    y: cell.y,
+    creators: names.length
   });
-  if (exists) {
-    state.focusGroupId = exists.id;
-    state.selectedArtistKeys = new Set(exists.artistNames || []);
-    renderAll();
+  console.log("selected creators", names);
+  console.groupEnd();
+  if (!names.length) {
+    console.warn("[VAIFAIR] no creators in selected intersection cell", cell);
     return;
   }
   const id = `g-${Date.now()}`;
@@ -4279,6 +4289,12 @@ function addArtistGroupFromCell(cell) {
   });
   state.focusGroupId = id;
   state.selectedArtistKeys = new Set(names);
+  console.log("[VAIFAIR] created creator group from cell", {
+    id,
+    name: formatAtlasCellLabel(cell),
+    creators: names.length,
+    totalGroups: state.groups.length
+  });
   renderAll();
 }
 
