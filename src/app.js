@@ -1446,6 +1446,33 @@ function artistExposureForRun(model, iteration) {
   return model.artistExposureByRun.get(iteration) || [];
 }
 
+function cumulativeArtistExposureForRun(model, iteration) {
+  const cumulativeIterations = iterationsUntil(model, iteration);
+  const byCreator = new Map((model.artists || []).map((artist) => [creatorKey(artist), { ...artist, exposure: 0 }]));
+  let totalExposure = 0;
+  cumulativeIterations.forEach((runId) => {
+    artistExposureForRun(model, runId).forEach((row) => {
+      const key = creatorKey(row);
+      if (!key) return;
+      const existing = byCreator.get(key) || { ...row, exposure: 0 };
+      const exposure = num(row.exposure);
+      totalExposure += exposure;
+      byCreator.set(key, {
+        ...existing,
+        ...row,
+        exposure: num(existing.exposure) + exposure
+      });
+    });
+  });
+  const denominator = totalExposure || 1;
+  return [...byCreator.values()].map((row) => ({
+    ...row,
+    rawCumulativeExposure: num(row.exposure),
+    exposure: num(row.exposure) / denominator,
+    cumulativeIterations: cumulativeIterations.length
+  }));
+}
+
 function targetShare(row) {
   return state.targetDistribution === "catalog" ? row.catalogShare : row.trainingShare;
 }
@@ -1599,7 +1626,8 @@ function allCumulativeArtistMetrics() {
 }
 
 function artistDistributionCells(model, iteration, xKey = "country", yKey = "gender") {
-  const exposureByArtist = new Map(artistExposureForRun(model, iteration).map((artist) => [creatorKey(artist), artist]));
+  const exposureRows = cumulativeArtistExposureForRun(model, iteration);
+  const exposureByArtist = new Map(exposureRows.map((artist) => [creatorKey(artist), artist]));
   const xDim = atlasDim(xKey);
   const yDim = atlasDim(yKey);
   const byCell = d3.rollup(model.artists || [], (artists) => {
@@ -1616,7 +1644,7 @@ function artistDistributionCells(model, iteration, xKey = "country", yKey = "gen
   }, (artist) => xDim.value(artist, exposureByArtist.get(creatorKey(artist)), model), (artist) => yDim.value(artist, exposureByArtist.get(creatorKey(artist)), model));
   const totalCatalog = model.totalCatalogTracks || 1;
   const totalTraining = model.totalTrainingInteractions || 1;
-  const totalExposure = d3.sum(artistExposureForRun(model, iteration), (artist) => artist.exposure) || 1;
+  const totalExposure = d3.sum(exposureRows, (artist) => artist.exposure) || 1;
   return [...byCell].flatMap(([x, yMap]) => [...yMap].map(([y, value]) => {
     const artistGaps = value.artistRows.map((artist) => {
       const artistTrainingShare = num(artist.trainingCount) / totalTraining;
@@ -1833,7 +1861,7 @@ function modelTabMeta(model) {
   const group = focusGroup();
   if (!model || !group) return "not loaded";
   const iteration = model.runIds.includes(state.selectedIteration) ? state.selectedIteration : latestIteration(model);
-  const metric = artistRepresentationMetric(model, group, iteration);
+  const metric = cumulativeArtistRepresentationMetric(model, group, iteration);
   return `${model.runIds.length} iter. | ${d3.format(",")(model.artists?.length || 0)} creators | exposure bias ${biasTickFormat(targetGap(metric))} | rec. exposure ${d3.format(".1%")(metric.recShare || 0)}`;
 }
 
@@ -1856,7 +1884,7 @@ function modelTabBars(model) {
   if (model?.pending) return `<span class="model-tab-waitbar"><span></span></span>`;
   const iteration = model.runIds.includes(state.selectedIteration) ? state.selectedIteration : latestIteration(model);
   const group = focusGroup();
-  const metric = artistRepresentationMetric(model, group, iteration);
+  const metric = cumulativeArtistRepresentationMetric(model, group, iteration);
   const focusWidth = Math.min(100, Math.abs(targetGap(metric)) * 600);
   const exposureWidth = Math.min(100, metric.recShare * 100);
   return `
@@ -2661,7 +2689,7 @@ function renderUserScatter() {
 function renderArtistScatter() {
   const model = activeModel();
   const iteration = latestIteration(model);
-  const artists = model.artistExposureByRun.get(iteration) || [];
+  const artists = cumulativeArtistExposureForRun(model, iteration);
   const maxExposure = d3.max(artists, (d) => d.exposure) || 1;
   const focusedGroup = focusGroup();
   const focusedKeys = new Set(artistRowsForGroup(model, focusedGroup).map(creatorKey));
@@ -2737,7 +2765,29 @@ function renderArtistScatter() {
   frame.g.append("g").attr("class", "grid").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).tickValues(xTicks).tickSize(-frame.innerHeight).tickFormat(""));
   frame.g.append("g").attr("class", "axis").attr("transform", `translate(0,${frame.innerHeight})`).call(d3.axisBottom(x).tickValues(xTicks).tickFormat(tickFormat));
   frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).tickValues(yTicks).tickFormat(tickFormat));
-  addAxisLabels(frame, "training popularity (log scale)", "normalized exposure share (log scale)");
+  addAxisLabels(frame, "training popularity (log scale)", "exposure share (log scale)");
+  const diagonalStart = Math.max(xDomain[0], yDomain[0]);
+  const diagonalEnd = Math.min(xDomain[1], yDomain[1]);
+  if (diagonalStart < diagonalEnd) {
+    frame.g.append("line")
+      .attr("x1", x(diagonalStart))
+      .attr("y1", y(diagonalStart))
+      .attr("x2", x(diagonalEnd))
+      .attr("y2", y(diagonalEnd))
+      .attr("stroke", colors.ink)
+      .attr("stroke-opacity", 0.42)
+      .attr("stroke-width", 1.2)
+      .attr("stroke-dasharray", "4 4")
+      .attr("pointer-events", "none");
+    frame.g.append("text")
+      .attr("x", Math.min(frame.innerWidth - 72, x(diagonalEnd)))
+      .attr("y", Math.max(10, y(diagonalEnd) - 6))
+      .attr("text-anchor", "end")
+      .attr("fill", colors.muted)
+      .attr("font-size", 9)
+      .attr("font-weight", 760)
+      .text("exposure = popularity");
+  }
   const artistBrush = d3.brush()
     .extent([[0, 0], [frame.innerWidth, frame.innerHeight]])
     .on("end", (event) => {
@@ -3445,8 +3495,10 @@ function renderArtistRepresentativenessAtlas() {
     : [];
   const toggle = document.querySelector("#atlasGenderToggle");
   if (toggle) {
-    toggle.hidden = !genderDimensionVisible || !availableExtendedGenders.length;
-    toggle.textContent = state.showExtendedArtistGenders ? "hide extra variables" : "show all variables";
+    toggle.hidden = !genderDimensionVisible;
+    toggle.disabled = !availableExtendedGenders.length;
+    toggle.title = availableExtendedGenders.length ? "" : "No hidden categories in the current matrix.";
+    toggle.textContent = state.showExtendedArtistGenders ? "hide extra categories" : "show all categories";
     toggle.setAttribute("aria-pressed", String(state.showExtendedArtistGenders));
   }
   if (els.atlasRelativeEncoding) {
@@ -3881,7 +3933,7 @@ function renderArtistExposureRank() {
   const group = focusGroup();
   const iteration = latestIteration(model);
   const groupArtistNames = new Set(artistRowsForGroup(model, group).map(creatorKey));
-  const rows = artistExposureForRun(model, iteration)
+  const rows = cumulativeArtistExposureForRun(model, iteration)
     .filter((artist) => group.id === "all" || groupArtistNames.has(creatorKey(artist)))
     .sort((a, b) => d3.descending(a.exposure, b.exposure))
     .slice(0, 18);
@@ -3921,7 +3973,10 @@ function renderArtistExposureRank() {
 function userRelationRows(model, iteration = latestIteration(model)) {
   const artistGroup = focusGroup();
   return state.userGroups
-    .map((group) => userArtistRelationWithBaseline(model, artistGroup, group, iteration))
+    .map((group) => ({
+      ...userArtistRelationWithBaseline(model, artistGroup, group, iteration),
+      ...cumulativeUserArtistRelationWithBaseline(model, artistGroup, group, iteration)
+    }))
     .filter((row) => row.users > 0);
 }
 
@@ -3936,7 +3991,7 @@ function pairwiseArtistUserRows(model, iteration = latestIteration(model)) {
     return userGroups.map((userGroup) => ({
       artistGroup,
       userGroup,
-      ...userArtistRelationWithBaseline(model, artistGroup, userGroup, iteration)
+      ...cumulativeUserArtistRelationWithBaseline(model, artistGroup, userGroup, iteration)
     }));
   });
 }
