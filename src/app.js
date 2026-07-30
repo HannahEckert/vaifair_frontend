@@ -27,6 +27,7 @@
   atlasY: "gender",
   atlasRelativeEncoding: true,
   trajectoryRelativeEncoding: true,
+  userEvolutionRelativeEncoding: true,
   targetDistribution: "training",
   userPlotX: "popularityBias",
   userPlotY: "ndcg",
@@ -156,6 +157,7 @@ groupList: document.querySelector("#groupList"),
   atlasY: document.querySelector("#atlasYDimensionSelect"),
   atlasRelativeEncoding: document.querySelector("#atlasRelativeEncodingToggle"),
   trajectoryRelativeEncoding: document.querySelector("#trajectoryRelativeEncodingToggle"),
+  userEvolutionRelativeEncoding: document.querySelector("#userEvolutionRelativeEncodingToggle"),
   targetDistribution: document.querySelector("#targetDistributionSelect"),
   userPlotX: document.querySelector("#userPlotXSelect"),
   userPlotY: document.querySelector("#userPlotYSelect"),
@@ -349,6 +351,11 @@ async function checkBackendReady() {
     setApiStatus("backend unavailable", "error");
     showBackendDiagnostic("error", "Backend check failed", error.message);
   }
+}
+
+function motionDuration(animate = false) {
+  const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  return animate && !reduced ? 460 : 0;
 }
 
 function chartFrame(selector, margin = { top: 20, right: 24, bottom: 34, left: 48 }) {
@@ -3330,8 +3337,9 @@ function renderUserPanel() {
   `;
 }
 
-function renderArtistTrajectory() {
+function renderArtistTrajectory(animate = false) {
   const frame = chartFrame("#trajectoryChart", { top: 10, right: 34, bottom: 46, left: 58 });
+  const duration = motionDuration(animate);
   if (els.trajectoryRelativeEncoding) els.trajectoryRelativeEncoding.checked = state.trajectoryRelativeEncoding;
   const data = allCumulativeArtistMetrics().filter((row) => row.artists);
   const iterations = [...new Set(data.map((row) => row.iteration))].sort(d3.ascending);
@@ -3383,7 +3391,7 @@ function renderArtistTrajectory() {
   [...grouped].forEach(([, rows]) => {
     const group = rows[0].group;
     const isFocused = state.focusGroupId === "all" || group.id === state.focusGroupId;
-    frame.g.append("path")
+    const path = frame.g.append("path")
       .datum(rows)
       .attr("data-linked", "true")
       .attr("data-group-id", group.id)
@@ -3394,6 +3402,7 @@ function renderArtistTrajectory() {
       .attr("stroke-dasharray", state.compare && rows[0].modelId !== state.activeModelId ? "5 5" : null)
       .attr("pointer-events", "stroke")
       .style("cursor", "pointer")
+      .attr("stroke-opacity", duration ? 0.08 : 1)
       .attr("d", line)
       .on("click", (event, lineRows) => {
         event.stopPropagation();
@@ -3415,14 +3424,20 @@ function renderArtistTrajectory() {
         hideTip();
         clearHover();
       });
+    if (duration) {
+      path.transition()
+        .duration(duration)
+        .ease(d3.easeCubicOut)
+        .attr("stroke-opacity", 1);
+    }
   });
-  frame.g.selectAll("circle.iteration-point").data(data.filter((row) => row.iteration === activeIteration)).join("circle")
+  const points = frame.g.selectAll("circle.iteration-point").data(data.filter((row) => row.iteration === activeIteration)).join("circle")
     .attr("class", "iteration-point")
     .attr("data-linked", "true")
     .attr("data-group-id", (d) => d.group.id)
     .attr("data-base-opacity", 0.95)
     .attr("cx", (d) => x(d.iteration))
-    .attr("cy", (d) => y(trajectoryValue(d)))
+    .attr("cy", (d) => duration ? y(0) : y(trajectoryValue(d)))
     .attr("r", (d) => d.group.id === state.focusGroupId || state.focusGroupId === "all" ? 4 : 2.6)
     .attr("fill", (d) => strokeForGroup(d.group))
     .attr("stroke", colors.paper)
@@ -3433,6 +3448,12 @@ function renderArtistTrajectory() {
       hideTip();
       clearHover();
     });
+  if (duration) {
+    points.transition()
+      .duration(duration)
+      .ease(d3.easeCubicOut)
+      .attr("cy", (d) => y(trajectoryValue(d)));
+  }
   applyLinkedHover();
 }
 
@@ -4176,10 +4197,12 @@ function renderUserArtistOutcomeChart() {
     .text((d) => d.group.name.length > 14 ? `${d.group.name.slice(0, 13)}.` : d.group.name);
 }
 
-function renderUserArtistEvolution() {
+function renderUserArtistEvolution(animate = false) {
   const model = activeModel();
   const node = document.querySelector("#userArtistEvolutionChart");
   if (!node) return;
+  if (els.userEvolutionRelativeEncoding) els.userEvolutionRelativeEncoding.checked = state.userEvolutionRelativeEncoding;
+  const duration = motionDuration(animate);
   const iterations = currentIterations(model);
   const selectedArtistGroup = focusGroup();
   const artistGroups = artistRowsForGroup(model, selectedArtistGroup).length > 0 ? [selectedArtistGroup] : [];
@@ -4202,14 +4225,19 @@ function renderUserArtistEvolution() {
   });
   const frame = chartFrame("#userArtistEvolutionChart", { top: 10, right: 34, bottom: 46, left: 58 });
   addUserPatternDefs(frame.svg, userGroups, colors.ink);
+  const userEvolutionValue = (row) => state.userEvolutionRelativeEncoding
+    ? ((row.exposureShare || 0) - (row.targetShare || 0)) / Math.max(row.targetShare || 0, 0.00001)
+    : (row.exposureBias || 0);
+  const userEvolutionFormat = state.userEvolutionRelativeEncoding ? d3.format("+.0%") : biasTickFormat;
+  const userEvolutionLabel = state.userEvolutionRelativeEncoding ? "proportional cumulative exposure gap" : "cumulative exposure bias";
   const x = d3.scalePoint().domain(iterations).range([0, frame.innerWidth]).padding(0.45);
   const y = d3.scaleLinear()
-    .domain(paddedZeroDomain(series.flatMap((s) => s.values).map((d) => d.exposureBias), 0.002))
+    .domain(paddedZeroDomain(series.flatMap((s) => s.values).map(userEvolutionValue), state.userEvolutionRelativeEncoding ? 0.08 : 0.002))
     .nice()
     .range([frame.innerHeight, 0]);
   const line = d3.line()
     .x((d) => x(d.iteration))
-    .y((d) => y(d.exposureBias))
+    .y((d) => y(userEvolutionValue(d)))
     .curve(d3.curveMonotoneX);
 
   frame.g.append("g").attr("class", "grid").call(d3.axisLeft(y).ticks(4).tickSize(-frame.innerWidth).tickFormat(""));
@@ -4218,7 +4246,7 @@ function renderUserArtistEvolution() {
     .attr("y1", y(0)).attr("y2", y(0))
     .attr("stroke", colors.avgInk)
     .attr("stroke-dasharray", "4 4");
-  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(4).tickSize(0).tickFormat(biasTickFormat));
+  frame.g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(4).tickSize(0).tickFormat(userEvolutionFormat));
   frame.g.append("g").attr("class", "axis iteration-axis")
     .attr("transform", `translate(0,${frame.innerHeight})`)
     .call(d3.axisBottom(x).tickSize(0).tickFormat((d) => d));
@@ -4229,7 +4257,7 @@ function renderUserArtistEvolution() {
       state.selectedIteration = iteration;
       renderAll();
     });
-  addAxisLabels(frame, "iterations", "cumulative exposure bias");
+  addAxisLabels(frame, "iterations", userEvolutionLabel);
 
   const hitWidth = Math.max(28, Math.min(72, x.step() * 0.58));
   frame.g.selectAll("rect.user-active-iteration-band").data([latestIteration(model)]).join("rect")
@@ -4262,7 +4290,7 @@ function renderUserArtistEvolution() {
     .attr("stroke", colors.ink)
     .attr("stroke-opacity", 0.22);
 
-  frame.g.selectAll("path.user-evolution-line").data(series).join("path")
+  const lines = frame.g.selectAll("path.user-evolution-line").data(series).join("path")
     .attr("class", "user-evolution-line")
     .attr("data-linked", "true")
     .attr("data-group-id", (d) => d.artistGroup.id)
@@ -4279,23 +4307,30 @@ function renderUserArtistEvolution() {
     .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
     .on("mousemove", (event, d) => {
       const last = d.values[d.values.length - 1];
-      showTip(event, `<strong>${d.userGroup.name}</strong><br>Creator group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${last.users} users; target ${pct(last.targetShare)}<br>Latest iteration: ${last.iteration}<br>${last.cumulativeIterations} iterations accumulated<br>${biasTickFormat(last.exposureBias)} cumulative exposure bias<br>${pct(last.exposureShare)} cumulative exposure`);
+      showTip(event, `<strong>${d.userGroup.name}</strong><br>Creator group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${last.users} users; target ${pct(last.targetShare)}<br>Latest iteration: ${last.iteration}<br>${last.cumulativeIterations} iterations accumulated<br>${userEvolutionFormat(userEvolutionValue(last))} ${userEvolutionLabel}<br>${pct(last.exposureShare)} cumulative exposure`);
     })
     .on("mouseleave", () => {
       hideTip();
       clearHover();
     });
+  if (duration) {
+    lines.attr("stroke-opacity", 0.08)
+      .transition()
+      .duration(duration)
+      .ease(d3.easeCubicOut)
+      .attr("stroke-opacity", (d) => d.artistGroup.id === state.focusGroupId || d.userGroup.id === state.focusUserGroupId ? 0.9 : 0.42);
+  }
 
   const flat = series.flatMap((s) => s.values);
   const pointRadius = exposureRadiusScale(d3.max(flat, (d) => d.exposureShare), [3.2, 6]);
-  frame.g.selectAll("circle.user-evolution-point").data(flat).join("circle")
+  const points = frame.g.selectAll("circle.user-evolution-point").data(flat).join("circle")
     .attr("class", "user-evolution-point")
     .attr("data-linked", "true")
     .attr("data-group-id", (d) => d.artistGroup.id)
     .attr("data-user-group-id", (d) => d.userGroup.id)
     .attr("data-base-opacity", 0.82)
     .attr("cx", (d) => x(d.iteration))
-    .attr("cy", (d) => y(d.exposureBias))
+    .attr("cy", (d) => duration ? y(0) : y(userEvolutionValue(d)))
     .attr("r", (d) => pointRadius(d.exposureShare) + (d.iteration === latestIteration(model) ? 0.8 : 0))
     .attr("fill", (d) => colorForGroup(d.artistGroup))
     .attr("fill-opacity", 0.82)
@@ -4308,11 +4343,17 @@ function renderUserArtistEvolution() {
       renderAll();
     })
     .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.userGroup.name}</strong><br>Creator group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${d.users} users; target ${pct(d.targetShare)}<br>Iteration: ${d.iteration}<br>${d.cumulativeIterations} iterations accumulated<br>${biasTickFormat(d.exposureBias)} cumulative exposure bias<br>${pct(d.exposureShare)} cumulative exposure`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.userGroup.name}</strong><br>Creator group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${d.users} users; target ${pct(d.targetShare)}<br>Iteration: ${d.iteration}<br>${d.cumulativeIterations} iterations accumulated<br>${userEvolutionFormat(userEvolutionValue(d))} ${userEvolutionLabel}<br>${pct(d.exposureShare)} cumulative exposure`))
     .on("mouseleave", () => {
       hideTip();
       clearHover();
     });
+  if (duration) {
+    points.transition()
+      .duration(duration)
+      .ease(d3.easeCubicOut)
+      .attr("cy", (d) => y(userEvolutionValue(d)));
+  }
 
   applyLinkedHover();
 }
@@ -4717,7 +4758,11 @@ els.atlasRelativeEncoding?.addEventListener("change", () => {
 });
 els.trajectoryRelativeEncoding?.addEventListener("change", () => {
   state.trajectoryRelativeEncoding = els.trajectoryRelativeEncoding.checked;
-  renderArtistTrajectory();
+  renderArtistTrajectory(true);
+});
+els.userEvolutionRelativeEncoding?.addEventListener("change", () => {
+  state.userEvolutionRelativeEncoding = els.userEvolutionRelativeEncoding.checked;
+  renderUserArtistEvolution(true);
 });
 els.targetDistribution?.addEventListener("change", () => {
   state.targetDistribution = els.targetDistribution.value;
