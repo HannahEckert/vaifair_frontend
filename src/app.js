@@ -62,6 +62,9 @@ const countryAliases = {
   ENGLAND: "UK", BRITAIN: "UK", "GREAT BRITAIN": "UK", "UNITED KINGDOM": "UK", GB: "UK", GBR: "UK",
   USA: "US", AMERICA: "US", "UNITED STATES": "US", "UNITED STATES OF AMERICA": "US", US: "US"
 };
+Object.entries(countryNames).forEach(([code, name]) => {
+  countryAliases[String(name).toUpperCase()] = code;
+});
 const countryRegions = {
   AR: "Americas", BB: "Americas", BR: "Americas", BS: "Americas", CA: "Americas", CL: "Americas", CO: "Americas", CR: "Americas", CU: "Americas", JM: "Americas", MX: "Americas", PE: "Americas", PY: "Americas", SV: "Americas", US: "Americas", UY: "Americas", VE: "Americas",
   AT: "Europe", BA: "Europe", BE: "Europe", BG: "Europe", BY: "Europe", CH: "Europe", CZ: "Europe", DE: "Europe", DK: "Europe", EE: "Europe", ES: "Europe", FI: "Europe", FR: "Europe", GR: "Europe", HR: "Europe", HU: "Europe", IE: "Europe", IS: "Europe", IT: "Europe", LT: "Europe", LV: "Europe", MC: "Europe", MK: "Europe", MT: "Europe", NL: "Europe", NO: "Europe", PL: "Europe", PT: "Europe", RO: "Europe", RS: "Europe", RU: "Europe", SE: "Europe", SI: "Europe", SK: "Europe", UA: "Europe", UK: "Europe", VA: "Europe",
@@ -450,7 +453,8 @@ function parseCountries(raw) {
     .filter(Boolean)
     .map((value) => {
       const upper = value.toUpperCase();
-      return countryAliases[upper] || state.countryOptions.find((option) => option.search.includes(upper))?.code || upper;
+      const exact = state.countryOptions.find((option) => option.code === upper || option.name.toUpperCase() === upper);
+      return countryAliases[upper] || exact?.code || upper;
     });
 }
 
@@ -473,6 +477,15 @@ function renderCountrySuggestionsFor(input, container) {
   const aliased = countryAliases[query];
   const matches = state.countryOptions
     .filter((option) => option.search.includes(query) || option.code === aliased)
+    .sort((a, b) => {
+      const aExact = a.code === query || a.name.toUpperCase() === query || a.code === aliased;
+      const bExact = b.code === query || b.name.toUpperCase() === query || b.code === aliased;
+      if (aExact !== bExact) return aExact ? -1 : 1;
+      const aStarts = a.code.startsWith(query) || a.name.toUpperCase().startsWith(query);
+      const bStarts = b.code.startsWith(query) || b.name.toUpperCase().startsWith(query);
+      if (aStarts !== bStarts) return aStarts ? -1 : 1;
+      return d3.ascending(a.name, b.name);
+    })
     .slice(0, 6);
   container.innerHTML = matches.map((option) => (
     `<button type="button" class="suggestion-button" data-country="${option.code}">${option.name} (${option.code})</button>`
@@ -874,6 +887,22 @@ function shortLabel(value, maxLength = 8) {
 
 function shortAxisTick(dim, value) {
   return shortLabel(dim.format(value));
+}
+
+function atlasValueMatches(dimKey, row, expected, model = activeModel()) {
+  if (expected == null || expected === "") return false;
+  const normalizedExpected = dimKey === "country" ? countryCode(expected) : String(expected);
+  const actual = atlasDim(dimKey).value(row, null, model);
+  const normalizedActual = dimKey === "country" ? countryCode(actual) : String(actual);
+  return normalizedActual === normalizedExpected;
+}
+
+function artistRowsForAtlasCell(model, cell) {
+  if (!cell) return [];
+  return (model?.artists || []).filter((artist) => (
+    atlasValueMatches(cell.xKey, artist, cell.x, model)
+    && atlasValueMatches(cell.yKey, artist, cell.y, model)
+  ));
 }
 
 function canCreateAtlasGroup(cell) {
@@ -4409,12 +4438,23 @@ function renderUserArtistEvolution(animate = false) {
 }
 
 function addArtistGroupFromCell(cell) {
-  const rows = cell.artistRows || [];
+  const model = activeModel();
+  const rows = artistRowsForAtlasCell(model, cell);
   const names = [...new Set(rows.map(creatorName).filter(Boolean))];
   const keys = [...new Set(names.map(creatorKey).filter(Boolean))];
   if (!names.length) {
     return;
   }
+  console.info("[VAIFAIR atlas selection]", {
+    label: formatAtlasCellLabel(cell),
+    xKey: cell.xKey,
+    x: cell.x,
+    yKey: cell.yKey,
+    y: cell.y,
+    creators: names.length,
+    countries: [...new Set(rows.map((artist) => countryCode(artist.country)))].sort(),
+    sample: names.slice(0, 12)
+  });
   const id = `g-${Date.now()}`;
   const color = palette[state.groups.length % palette.length];
   state.groups.push({
