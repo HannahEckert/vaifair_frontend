@@ -4141,9 +4141,10 @@ function renderUserArtistExposureBars() {
   const y = d3.scaleBand().domain(userGroups.map((group) => group.id)).range([0, frame.innerHeight]).padding(0.1);
   const exposureShareValue = (row) => num(row.exposureShare, 0);
   const maxExposureShare = Math.max(0.00001, d3.max(rows, exposureShareValue) || 0);
-  const radius = d3.scaleSqrt()
+  const radius = d3.scaleLinear()
     .domain([0, maxExposureShare])
-    .range([4, Math.min(24, x.bandwidth() * 0.48, y.bandwidth() * 0.48)]);
+    .range([1.6, Math.min(34, x.bandwidth() * 0.62, y.bandwidth() * 0.62)])
+    .clamp(true);
 
   frame.g.append("g").attr("class", "axis")
     .call(d3.axisLeft(y).tickSize(0).tickFormat((id) => {
@@ -4162,6 +4163,40 @@ function renderUserArtistExposureBars() {
     .attr("dy", "0.15em")
     .attr("transform", "rotate(-48)");
   addAxisLabels(frame, "creator groups", "user groups");
+
+  const legendValues = [maxExposureShare * 0.25, maxExposureShare * 0.6, maxExposureShare]
+    .filter((value, index, values) => value > 0 && values.indexOf(value) === index);
+  const legend = frame.svg.append("g")
+    .attr("class", "matrix-size-legend")
+    .attr("transform", `translate(${Math.max(frame.margin.left + 6, frame.width - 96)},${Math.max(12, frame.margin.top - 7)})`);
+  legend.append("text")
+    .attr("x", 0)
+    .attr("y", 0)
+    .attr("fill", colors.muted)
+    .attr("font-size", 8)
+    .attr("font-weight", 760)
+    .text("exposure share");
+  legend.selectAll("g.size-key").data(legendValues).join("g")
+    .attr("class", "size-key")
+    .attr("transform", (_, index) => `translate(${index * 29 + 6},13)`)
+    .each(function(value) {
+      const group = d3.select(this);
+      group.append("circle")
+        .attr("cy", 7)
+        .attr("r", Math.max(2, Math.min(8.5, radius(value) * 0.55)))
+        .attr("fill", colors.ink)
+        .attr("fill-opacity", 0.28)
+        .attr("stroke", colors.ink)
+        .attr("stroke-opacity", 0.42);
+      group.append("text")
+        .attr("x", 0)
+        .attr("y", 24)
+        .attr("text-anchor", "middle")
+        .attr("fill", colors.muted)
+        .attr("font-size", 7)
+        .attr("font-weight", 700)
+        .text(pct(value));
+    });
 
   const cells = frame.g.selectAll("g.user-artist-cell").data(rows).join("g")
     .attr("class", "user-artist-cell")
