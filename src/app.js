@@ -4164,40 +4164,6 @@ function renderUserArtistExposureBars() {
     .attr("transform", "rotate(-48)");
   addAxisLabels(frame, "creator groups", "user groups");
 
-  const legendValues = [maxExposureShare * 0.25, maxExposureShare * 0.6, maxExposureShare]
-    .filter((value, index, values) => value > 0 && values.indexOf(value) === index);
-  const legend = frame.svg.append("g")
-    .attr("class", "matrix-size-legend")
-    .attr("transform", `translate(${Math.max(frame.margin.left + 6, frame.width - 96)},${Math.max(12, frame.margin.top - 7)})`);
-  legend.append("text")
-    .attr("x", 0)
-    .attr("y", 0)
-    .attr("fill", colors.muted)
-    .attr("font-size", 8)
-    .attr("font-weight", 760)
-    .text("exposure share");
-  legend.selectAll("g.size-key").data(legendValues).join("g")
-    .attr("class", "size-key")
-    .attr("transform", (_, index) => `translate(${index * 29 + 6},13)`)
-    .each(function(value) {
-      const group = d3.select(this);
-      group.append("circle")
-        .attr("cy", 7)
-        .attr("r", Math.max(2, Math.min(8.5, radius(value) * 0.55)))
-        .attr("fill", colors.ink)
-        .attr("fill-opacity", 0.28)
-        .attr("stroke", colors.ink)
-        .attr("stroke-opacity", 0.42);
-      group.append("text")
-        .attr("x", 0)
-        .attr("y", 24)
-        .attr("text-anchor", "middle")
-        .attr("fill", colors.muted)
-        .attr("font-size", 7)
-        .attr("font-weight", 700)
-        .text(pct(value));
-    });
-
   const cells = frame.g.selectAll("g.user-artist-cell").data(rows).join("g")
     .attr("class", "user-artist-cell")
     .attr("data-linked", "true")
@@ -4336,7 +4302,10 @@ function renderUserArtistEvolution(animate = false) {
   const iterations = currentIterations(model);
   const selectedArtistGroup = focusGroup();
   const artistGroups = artistRowsForGroup(model, selectedArtistGroup).length > 0 ? [selectedArtistGroup] : [];
-  const userGroups = state.userGroups.filter((group) => rowsForUserGroup(model, group).length > 0);
+  const customUserGroups = state.userGroups.filter((group) => group.id !== "all-users" && rowsForUserGroup(model, group).length > 0);
+  const userGroups = customUserGroups.length
+    ? customUserGroups
+    : state.userGroups.filter((group) => rowsForUserGroup(model, group).length > 0);
   if (!artistGroups.length || !userGroups.length || !iterations.length) {
     node.innerHTML = `<div class="empty-state">No user evolution available.</div>`;
     return;
