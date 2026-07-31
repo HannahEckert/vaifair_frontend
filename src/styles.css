@@ -383,6 +383,21 @@ select {
   height: 9px;
 }
 
+.matrix-target-key span:first-child {
+  width: 8px;
+  height: 8px;
+  background: var(--ink);
+  opacity: 0.46;
+}
+
+.matrix-target-key span:nth-child(2) {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+  border: 1.5px solid var(--ink);
+  opacity: 0.9;
+}
+
 .model-tab-frame {
   position: relative;
   min-height: 0;

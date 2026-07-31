@@ -26,8 +26,8 @@
   atlasX: "country",
   atlasY: "gender",
   atlasRelativeEncoding: true,
-  trajectoryRelativeEncoding: true,
-  userEvolutionRelativeEncoding: true,
+  trajectoryMode: "bias",
+  userEvolutionMode: "exposure",
   targetDistribution: "training",
   userPlotX: "popularityBias",
   userPlotY: "ndcg",
@@ -159,8 +159,8 @@ groupList: document.querySelector("#groupList"),
   atlasX: document.querySelector("#atlasXDimensionSelect"),
   atlasY: document.querySelector("#atlasYDimensionSelect"),
   atlasRelativeEncoding: document.querySelector("#atlasRelativeEncodingToggle"),
-  trajectoryRelativeEncoding: document.querySelector("#trajectoryRelativeEncodingToggle"),
-  userEvolutionRelativeEncoding: document.querySelector("#userEvolutionRelativeEncodingToggle"),
+  trajectoryMode: document.querySelector("#trajectoryModeSelect"),
+  userEvolutionMode: document.querySelector("#userEvolutionModeSelect"),
   targetDistribution: document.querySelector("#targetDistributionSelect"),
   userPlotX: document.querySelector("#userPlotXSelect"),
   userPlotY: document.querySelector("#userPlotYSelect"),
@@ -3409,16 +3409,18 @@ function renderArtistTrajectory(animate = false) {
   const frame = chartFrame("#trajectoryChart", { top: 10, right: 34, bottom: 46, left: 58 });
   const duration = motionDuration(animate);
   const previousSnapshot = chartMotionSnapshots.get("artistTrajectory");
-  if (els.trajectoryRelativeEncoding) els.trajectoryRelativeEncoding.checked = state.trajectoryRelativeEncoding;
+  if (els.trajectoryMode) els.trajectoryMode.value = state.trajectoryMode;
   const data = allCumulativeArtistMetrics().filter((row) => row.artists);
   const iterations = [...new Set(data.map((row) => row.iteration))].sort(d3.ascending);
   const x = d3.scalePoint().domain(iterations).range([0, frame.innerWidth]).padding(0.45);
   const activeIteration = latestIteration(activeModel());
-  const trajectoryValue = (row) => state.trajectoryRelativeEncoding ? proportionalTargetGap(row) : targetGap(row);
-  const trajectoryFormat = state.trajectoryRelativeEncoding ? d3.format("+.0%") : biasTickFormat;
-  const trajectoryLabel = state.trajectoryRelativeEncoding ? "proportional cumulative exposure gap" : "cumulative exposure bias";
+  const trajectoryValue = (row) => state.trajectoryMode === "exposure" ? row.recShare || 0 : targetGap(row);
+  const trajectoryFormat = state.trajectoryMode === "exposure" ? pct : biasTickFormat;
+  const trajectoryLabel = state.trajectoryMode === "exposure" ? "cumulative exposure share" : "cumulative exposure bias";
   const y = d3.scaleLinear()
-    .domain(paddedZeroDomain(data.map(trajectoryValue), state.trajectoryRelativeEncoding ? 0.08 : 0.002))
+    .domain(state.trajectoryMode === "exposure"
+      ? paddedZeroDomain(data.map(trajectoryValue), 0.005)
+      : paddedZeroDomain(data.map(trajectoryValue), 0.002))
     .nice()
     .range([frame.innerHeight, 0]);
   frame.g.append("g").attr("class", "grid").call(d3.axisLeft(y).ticks(5).tickSize(-frame.innerWidth).tickFormat(""));
@@ -4140,11 +4142,16 @@ function renderUserArtistExposureBars() {
   const x = d3.scaleBand().domain(artistGroups.map((group) => group.id)).range([0, frame.innerWidth]).padding(0.1);
   const y = d3.scaleBand().domain(userGroups.map((group) => group.id)).range([0, frame.innerHeight]).padding(0.1);
   const exposureShareValue = (row) => num(row.exposureShare, 0);
-  const maxExposureShare = Math.max(0.00001, d3.max(rows, exposureShareValue) || 0);
+  const targetShareValue = (row) => num(row.targetShare, 0);
+  const maxExposureShare = Math.max(
+    0.00001,
+    d3.max(rows, (row) => Math.max(exposureShareValue(row), targetShareValue(row))) || 0
+  );
   const radius = d3.scaleLinear()
     .domain([0, maxExposureShare])
     .range([1.6, Math.min(34, x.bandwidth() * 0.62, y.bandwidth() * 0.62)])
     .clamp(true);
+  const targetRadius = (row) => targetShareValue(row) > 0 ? radius(targetShareValue(row)) : 0;
 
   frame.g.append("g").attr("class", "axis")
     .call(d3.axisLeft(y).tickSize(0).tickFormat((id) => {
@@ -4188,12 +4195,20 @@ function renderUserArtistExposureBars() {
     .attr("r", (d) => radius(exposureShareValue(d)))
     .attr("fill", (d) => colorForGroup(d.artistGroup))
     .attr("fill-opacity", 0.82)
-    .attr("stroke", (d) => d.artistGroup.id === state.focusGroupId && d.userGroup.id === state.focusUserGroupId ? colors.ink : "rgba(31,37,40,0.34)")
-    .attr("stroke-width", (d) => d.artistGroup.id === state.focusGroupId && d.userGroup.id === state.focusUserGroupId ? 2 : 1);
+    .attr("stroke", "rgba(31,37,40,0.24)")
+    .attr("stroke-width", 0.8);
 
   cells.append("circle")
     .attr("r", (d) => Math.max(1, radius(exposureShareValue(d)) - 1.2))
     .attr("fill", (d) => d.userGroup.id === "all-users" ? "transparent" : `url(#${userPatternId(d.userGroup)})`)
+    .attr("pointer-events", "none");
+
+  cells.append("circle")
+    .attr("r", targetRadius)
+    .attr("fill", "none")
+    .attr("stroke", colors.ink)
+    .attr("stroke-opacity", 0.92)
+    .attr("stroke-width", (d) => d.artistGroup.id === state.focusGroupId && d.userGroup.id === state.focusUserGroupId ? 2.4 : 1.4)
     .attr("pointer-events", "none");
 }
 
@@ -4296,7 +4311,7 @@ function renderUserArtistEvolution(animate = false) {
   const model = activeModel();
   const node = document.querySelector("#userArtistEvolutionChart");
   if (!node) return;
-  if (els.userEvolutionRelativeEncoding) els.userEvolutionRelativeEncoding.checked = state.userEvolutionRelativeEncoding;
+  if (els.userEvolutionMode) els.userEvolutionMode.value = state.userEvolutionMode;
   const duration = motionDuration(animate);
   const previousSnapshot = chartMotionSnapshots.get("userArtistEvolution");
   const iterations = currentIterations(model);
@@ -4324,12 +4339,12 @@ function renderUserArtistEvolution(animate = false) {
   });
   const frame = chartFrame("#userArtistEvolutionChart", { top: 10, right: 34, bottom: 46, left: 58 });
   addUserPatternDefs(frame.svg, userGroups, colors.ink);
-  const userEvolutionValue = (row) => row.exposureShare || 0;
-  const userEvolutionFormat = pct;
-  const userEvolutionLabel = "cumulative exposure share";
+  const userEvolutionValue = (row) => state.userEvolutionMode === "bias" ? row.exposureBias || 0 : row.exposureShare || 0;
+  const userEvolutionFormat = state.userEvolutionMode === "bias" ? biasTickFormat : pct;
+  const userEvolutionLabel = state.userEvolutionMode === "bias" ? "cumulative exposure bias" : "cumulative exposure share";
   const x = d3.scalePoint().domain(iterations).range([0, frame.innerWidth]).padding(0.45);
   const y = d3.scaleLinear()
-    .domain(paddedZeroDomain(series.flatMap((s) => s.values).map(userEvolutionValue), 0.005))
+    .domain(paddedZeroDomain(series.flatMap((s) => s.values).map(userEvolutionValue), state.userEvolutionMode === "bias" ? 0.002 : 0.005))
     .nice()
     .range([frame.innerHeight, 0]);
   const line = d3.line()
@@ -4895,12 +4910,12 @@ els.atlasRelativeEncoding?.addEventListener("change", () => {
   state.atlasRelativeEncoding = els.atlasRelativeEncoding.checked;
   renderArtistRepresentativenessAtlas();
 });
-els.trajectoryRelativeEncoding?.addEventListener("change", () => {
-  state.trajectoryRelativeEncoding = els.trajectoryRelativeEncoding.checked;
+els.trajectoryMode?.addEventListener("change", () => {
+  state.trajectoryMode = els.trajectoryMode.value;
   renderArtistTrajectory(true);
 });
-els.userEvolutionRelativeEncoding?.addEventListener("change", () => {
-  state.userEvolutionRelativeEncoding = els.userEvolutionRelativeEncoding.checked;
+els.userEvolutionMode?.addEventListener("change", () => {
+  state.userEvolutionMode = els.userEvolutionMode.value;
   renderUserArtistEvolution(true);
 });
 els.targetDistribution?.addEventListener("change", () => {
