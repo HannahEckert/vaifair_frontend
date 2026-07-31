@@ -4125,22 +4125,25 @@ function renderUserArtistExposureBars() {
   const iteration = latestIteration(model);
   const node = document.querySelector("#userArtistExposureChart");
   if (!node) return;
-  const rows = pairwiseArtistUserRows(model, iteration);
-  const artistGroups = state.groups.filter((group) => artistRowsForGroup(model, group).length > 0);
-  const userGroups = state.userGroups.filter((group) => rowsForUserGroup(model, group).length > 0);
+  const artistGroups = state.groups.filter((group) => group.id !== "all" && artistRowsForGroup(model, group).length > 0);
+  const userGroups = state.userGroups.filter((group) => group.id !== "all-users" && rowsForUserGroup(model, group).length > 0);
+  const artistGroupIds = new Set(artistGroups.map((group) => group.id));
+  const userGroupIds = new Set(userGroups.map((group) => group.id));
+  const rows = pairwiseArtistUserRows(model, iteration)
+    .filter((row) => artistGroupIds.has(row.artistGroup.id) && userGroupIds.has(row.userGroup.id));
   if (!rows.length) {
     node.innerHTML = `<div class="empty-state">Create creator and user groups to compare exposure between cohorts.</div>`;
     return;
   }
-  const frame = squareChartFrame("#userArtistExposureChart", { top: 26, right: 14, bottom: 72, left: 84 });
+  const frame = squareChartFrame("#userArtistExposureChart", { top: 16, right: 10, bottom: 58, left: 70 });
   addUserPatternDefs(frame.svg, userGroups, colors.ink);
-  const x = d3.scaleBand().domain(artistGroups.map((group) => group.id)).range([0, frame.innerWidth]).padding(0.18);
-  const y = d3.scaleBand().domain(userGroups.map((group) => group.id)).range([0, frame.innerHeight]).padding(0.18);
+  const x = d3.scaleBand().domain(artistGroups.map((group) => group.id)).range([0, frame.innerWidth]).padding(0.1);
+  const y = d3.scaleBand().domain(userGroups.map((group) => group.id)).range([0, frame.innerHeight]).padding(0.1);
   const exposureShareValue = (row) => num(row.exposureShare, 0);
   const maxExposureShare = Math.max(0.00001, d3.max(rows, exposureShareValue) || 0);
   const radius = d3.scaleSqrt()
     .domain([0, maxExposureShare])
-    .range([3.2, Math.min(15, x.bandwidth() * 0.36, y.bandwidth() * 0.36)]);
+    .range([4, Math.min(24, x.bandwidth() * 0.48, y.bandwidth() * 0.48)]);
 
   frame.g.append("g").attr("class", "axis")
     .call(d3.axisLeft(y).tickSize(0).tickFormat((id) => {
