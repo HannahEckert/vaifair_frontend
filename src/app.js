@@ -458,6 +458,10 @@ function parseCountries(raw) {
     });
 }
 
+function countrySet(values = []) {
+  return new Set(values.map(countryCode).filter(Boolean));
+}
+
 function renderCountrySuggestions() {
   renderCountrySuggestionsFor(els.groupCountry, els.countrySuggestions);
 }
@@ -1371,7 +1375,7 @@ function groupMatches(group, user, model = activeModel()) {
     if (group.gender === "m" && !gender.startsWith("m")) return false;
     if (group.gender === "o" && !(gender.startsWith("o") || gender === "other")) return false;
   }
-  if (group.countries.length && !group.countries.includes(countryCode(user.country))) return false;
+  if (group.countries.length && !countrySet(group.countries).has(countryCode(user.country))) return false;
   if (group.continent && group.continent !== "any" && continentValue(user) !== group.continent) return false;
   if (group.language && !matchesLanguage(user, group.language)) return false;
   if (group.popularity && group.popularity !== "any" && popularityBand(user.trainPopularity, model?.popularityThresholds?.user) !== group.popularity) return false;
@@ -1388,7 +1392,7 @@ function userGroupMatches(group, user, model = activeModel()) {
     if (group.gender === "m" && !gender.startsWith("m")) return false;
     if (group.gender === "o" && !(gender.startsWith("o") || gender === "other")) return false;
   }
-  if (group.countries.length && !group.countries.includes(countryCode(user.country))) return false;
+  if (group.countries.length && !countrySet(group.countries).has(countryCode(user.country))) return false;
   if (group.continent && group.continent !== "any" && continentValue(user) !== group.continent) return false;
   if (group.language && !matchesLanguage(user, group.language)) return false;
   if (group.popularity && group.popularity !== "any" && popularityBand(user.trainPopularity, model?.popularityThresholds?.user) !== group.popularity) return false;
@@ -1419,7 +1423,7 @@ function providerMatchesGroup(group, provider, model = activeModel()) {
     if (selected === "o" && gender !== "o") return false;
     if (!["f", "m", "o"].includes(selected) && gender !== selected) return false;
   }
-  if (group.countries.length && !group.countries.includes(countryCode(provider.country))) return false;
+  if (group.countries.length && !countrySet(group.countries).has(countryCode(provider.country))) return false;
   if (group.continent && group.continent !== "any" && continentValue(provider) !== group.continent) return false;
   if (group.language && !matchesLanguage(provider, group.language)) return false;
   if (group.popularity && group.popularity !== "any" && popularityBand(provider.trainingPopularity || provider.trainPopularity, model?.popularityThresholds?.creator) !== group.popularity) return false;
@@ -1952,6 +1956,33 @@ function selectedArtistNameSet(model) {
   return new Set(artistRowsForGroup(model, focusGroup()).map(creatorKey));
 }
 
+function distributionShare(dist = {}, selectedValues = [], normalizeKey = (value) => value) {
+  const selected = new Set(selectedValues.map(normalizeKey).filter(Boolean));
+  if (!selected.size) return null;
+  return d3.sum(Object.entries(dist || {}), ([key, value]) => (
+    selected.has(normalizeKey(key)) ? num(value) : 0
+  ));
+}
+
+function userCohortCreatorTargetShare(model, artistGroup, userGroup) {
+  if (!artistGroup || artistGroup.id === "all") return 1;
+  const users = rowsForUserGroup(model, userGroup);
+  if (!users.length) return 0;
+  const artists = artistRowsForGroup(model, artistGroup);
+  if (!artists.length) return 0;
+  const countries = [...new Set(artists.map((artist) => countryCode(artist.country)).filter((value) => value && value !== "UNKNOWN"))];
+  const genders = [...new Set(artists.map((artist) => genderCode(artist.gender)).filter((value) => value && value !== "unknown"))];
+  const countryTarget = countries.length
+    ? d3.mean(users, (user) => distributionShare(user.trainCountry, countries, countryCode) ?? 0)
+    : null;
+  const genderTarget = genders.length
+    ? d3.mean(users, (user) => distributionShare(user.trainGender, genders, genderCode) ?? 0)
+    : null;
+  const components = [countryTarget, genderTarget].filter((value) => Number.isFinite(num(value, NaN)));
+  if (!components.length) return targetShare(cumulativeArtistRepresentationMetric(model, artistGroup, latestIteration(model)));
+  return Math.max(0, Math.min(1, components.reduce((product, value) => product * Math.max(0, num(value)), 1)));
+}
+
 function creatorPopularityBandForRecommendation(item, model) {
   const track = item?.track || {};
   const artistName = track.artist;
@@ -2039,7 +2070,7 @@ function userArtistRelationWithBaseline(model, artistGroup, userGroup, iteration
   const artistNames = new Set(artistRowsForGroup(model, artistGroup).map(creatorKey));
   const relation = userArtistRelationMetric(model, userGroup, iteration, artistNames);
   const artistMetric = artistRepresentationMetric(model, artistGroup, iteration);
-  const target = targetShare(artistMetric);
+  const target = userCohortCreatorTargetShare(model, artistGroup, userGroup);
   return {
     ...relation,
     artistGroup,
@@ -2094,7 +2125,7 @@ function cumulativeUserArtistRelationWithBaseline(model, artistGroup, userGroup,
   const artistNames = new Set(artistRowsForGroup(model, artistGroup).map(creatorKey));
   const relation = cumulativeUserArtistRelationMetric(model, userGroup, iteration, artistNames);
   const artistMetric = cumulativeArtistRepresentationMetric(model, artistGroup, iteration);
-  const target = targetShare(artistMetric);
+  const target = userCohortCreatorTargetShare(model, artistGroup, userGroup);
   return {
     ...relation,
     artistGroup,
@@ -4139,7 +4170,7 @@ function renderUserArtistExposureBars() {
       renderAll();
     })
     .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artistGroup.name} x ${d.userGroup.name}</strong><br>${pct(d.exposureShare)} exposure share<br>${fmt(d.normalizedUserExposure, 4)} exposure per user<br>target proportion ${pct(d.targetShare)}<br>${biasTickFormat(d.exposureBias)} exposure bias<br>${d3.format(",")(d.affectedUsers)} of ${d3.format(",")(d.users)} users affected`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artistGroup.name} x ${d.userGroup.name}</strong><br>${pct(d.exposureShare)} exposure share<br>${fmt(d.normalizedUserExposure, 4)} exposure per user<br>user-cohort target ${pct(d.targetShare)}<br>${biasTickFormat(d.exposureBias)} exposure bias<br>${d3.format(",")(d.affectedUsers)} of ${d3.format(",")(d.users)} users affected`))
     .on("mouseleave", () => {
       hideTip();
       clearHover();
@@ -4368,7 +4399,7 @@ function renderUserArtistEvolution(animate = false) {
     .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
     .on("mousemove", (event, d) => {
       const last = d.values[d.values.length - 1];
-      showTip(event, `<strong>${d.userGroup.name}</strong><br>Creator group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${last.users} users; target ${pct(last.targetShare)}<br>Latest iteration: ${last.iteration}<br>${last.cumulativeIterations} iterations accumulated<br>${userEvolutionFormat(userEvolutionValue(last))} ${userEvolutionLabel}<br>${pct(last.exposureShare)} cumulative exposure`);
+      showTip(event, `<strong>${d.userGroup.name}</strong><br>Creator group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${last.users} users; user-cohort target ${pct(last.targetShare)}<br>Latest iteration: ${last.iteration}<br>${last.cumulativeIterations} iterations accumulated<br>${userEvolutionFormat(userEvolutionValue(last))} ${userEvolutionLabel}<br>${pct(last.exposureShare)} cumulative exposure`);
     })
     .on("mouseleave", () => {
       hideTip();
@@ -4406,7 +4437,7 @@ function renderUserArtistEvolution(animate = false) {
       renderAll();
     })
     .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.userGroup.name}</strong><br>Creator group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${d.users} users; target ${pct(d.targetShare)}<br>Iteration: ${d.iteration}<br>${d.cumulativeIterations} iterations accumulated<br>${userEvolutionFormat(userEvolutionValue(d))} ${userEvolutionLabel}<br>${pct(d.exposureShare)} cumulative exposure`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.userGroup.name}</strong><br>Creator group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${d.users} users; user-cohort target ${pct(d.targetShare)}<br>Iteration: ${d.iteration}<br>${d.cumulativeIterations} iterations accumulated<br>${userEvolutionFormat(userEvolutionValue(d))} ${userEvolutionLabel}<br>${pct(d.exposureShare)} cumulative exposure`))
     .on("mouseleave", () => {
       hideTip();
       clearHover();
@@ -4676,7 +4707,7 @@ function addUserGroupFromControls() {
   const countries = parseCountries(els.userGroupCountry.value);
   const ageMin = els.userGroupAgeMin.value === "" ? null : num(els.userGroupAgeMin.value);
   const ageMax = els.userGroupAgeMax.value === "" ? null : num(els.userGroupAgeMax.value);
-  state.userGroups.push({
+  const group = {
     id,
     name,
     pattern: els.userGroupPattern.value || userPatternKinds[(state.userGroups.length - 1) % userPatternKinds.length],
@@ -4687,8 +4718,17 @@ function addUserGroupFromControls() {
     popularity: els.userPopularity?.value || "any",
     ageMin,
     ageMax
-  });
+  };
+  state.userGroups.push(group);
   state.focusUserGroupId = id;
+  const matchedUsers = rowsForUserGroup(activeModel(), group);
+  console.info("[VAIFAIR user group selection]", {
+    name,
+    countries,
+    users: matchedUsers.length,
+    matchedCountries: [...new Set(matchedUsers.map((user) => countryCode(user.country)))].sort(),
+    sample: matchedUsers.slice(0, 12).map((user) => user.user_id)
+  });
   els.userGroupName.value = `User group ${state.userGroups.length}`;
   els.userGroupPattern.value = userPatternKinds[(state.userGroups.length - 1) % userPatternKinds.length];
   els.userGroupGender.value = "any";
