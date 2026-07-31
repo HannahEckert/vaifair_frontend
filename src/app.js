@@ -4136,10 +4136,10 @@ function renderUserArtistExposureBars() {
   addUserPatternDefs(frame.svg, userGroups, colors.ink);
   const x = d3.scaleBand().domain(artistGroups.map((group) => group.id)).range([0, frame.innerWidth]).padding(0.18);
   const y = d3.scaleBand().domain(userGroups.map((group) => group.id)).range([0, frame.innerHeight]).padding(0.18);
-  const relationStrength = (row) => Math.abs(num(row.proportionalExposureBias, 0));
-  const maxRelationStrength = Math.max(0.00001, d3.quantile(rows.map(relationStrength).sort(d3.ascending), 0.95) || d3.max(rows, relationStrength) || 0);
+  const exposureShareValue = (row) => num(row.exposureShare, 0);
+  const maxExposureShare = Math.max(0.00001, d3.max(rows, exposureShareValue) || 0);
   const radius = d3.scaleSqrt()
-    .domain([0, maxRelationStrength])
+    .domain([0, maxExposureShare])
     .range([3.2, Math.min(15, x.bandwidth() * 0.36, y.bandwidth() * 0.36)]);
 
   frame.g.append("g").attr("class", "axis")
@@ -4181,14 +4181,14 @@ function renderUserArtistExposureBars() {
     });
 
   cells.append("circle")
-    .attr("r", (d) => radius(Math.min(relationStrength(d), maxRelationStrength)))
+    .attr("r", (d) => radius(exposureShareValue(d)))
     .attr("fill", (d) => colorForGroup(d.artistGroup))
     .attr("fill-opacity", 0.82)
     .attr("stroke", (d) => d.artistGroup.id === state.focusGroupId && d.userGroup.id === state.focusUserGroupId ? colors.ink : "rgba(31,37,40,0.34)")
     .attr("stroke-width", (d) => d.artistGroup.id === state.focusGroupId && d.userGroup.id === state.focusUserGroupId ? 2 : 1);
 
   cells.append("circle")
-    .attr("r", (d) => Math.max(1, radius(Math.min(relationStrength(d), maxRelationStrength)) - 1.2))
+    .attr("r", (d) => Math.max(1, radius(exposureShareValue(d)) - 1.2))
     .attr("fill", (d) => d.userGroup.id === "all-users" ? "transparent" : `url(#${userPatternId(d.userGroup)})`)
     .attr("pointer-events", "none");
 }
@@ -4317,14 +4317,12 @@ function renderUserArtistEvolution(animate = false) {
   });
   const frame = chartFrame("#userArtistEvolutionChart", { top: 10, right: 34, bottom: 46, left: 58 });
   addUserPatternDefs(frame.svg, userGroups, colors.ink);
-  const userEvolutionValue = (row) => state.userEvolutionRelativeEncoding
-    ? ((row.exposureShare || 0) - (row.targetShare || 0)) / Math.max(row.targetShare || 0, 0.00001)
-    : (row.exposureBias || 0);
-  const userEvolutionFormat = state.userEvolutionRelativeEncoding ? d3.format("+.0%") : biasTickFormat;
-  const userEvolutionLabel = state.userEvolutionRelativeEncoding ? "proportional cumulative exposure gap" : "cumulative exposure bias";
+  const userEvolutionValue = (row) => row.exposureShare || 0;
+  const userEvolutionFormat = pct;
+  const userEvolutionLabel = "cumulative exposure share";
   const x = d3.scalePoint().domain(iterations).range([0, frame.innerWidth]).padding(0.45);
   const y = d3.scaleLinear()
-    .domain(paddedZeroDomain(series.flatMap((s) => s.values).map(userEvolutionValue), state.userEvolutionRelativeEncoding ? 0.08 : 0.002))
+    .domain(paddedZeroDomain(series.flatMap((s) => s.values).map(userEvolutionValue), 0.005))
     .nice()
     .range([frame.innerHeight, 0]);
   const line = d3.line()
