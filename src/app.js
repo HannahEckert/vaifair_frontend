@@ -145,12 +145,6 @@ groupList: document.querySelector("#groupList"),
   sketchY: document.querySelector("#sketchYSelect"),
   overlapMode: document.querySelector("#overlapModeSelect"),
   brushCount: document.querySelector("#brushCount"),
-  exposureWeight: document.querySelector("#exposureWeight"),
-  exposureWeightValue: document.querySelector("#exposureWeightValue"),
-  accuracyWeight: document.querySelector("#accuracyWeight"),
-  accuracyWeightValue: document.querySelector("#accuracyWeightValue"),
-  popularityWeight: document.querySelector("#popularityWeight"),
-  popularityWeightValue: document.querySelector("#popularityWeightValue"),
   interventionName: document.querySelector("#interventionNameInput"),
   ppWeight: document.querySelector("#ppWeightSelect"),
   ppDimension: document.querySelector("#ppDimensionSelect"),
@@ -242,7 +236,7 @@ const tourSteps = [
   {
     selector: ".model-tab-add",
     title: "Create an intervention run",
-    body: "Open Run Control from the plus tab to configure an intervention and request a new model run. Existing creator and user group definitions remain available for subsequent comparison."
+    body: "Open Intervention from the plus tab to configure a mitigation setting and request a new model run. Existing creator and user group definitions remain available for subsequent comparison."
   }
 ];
 
@@ -532,9 +526,6 @@ const userPlotAxes = {
 };
 
 function updateRangeLabels() {
-  els.exposureWeightValue.textContent = els.exposureWeight.value;
-  els.accuracyWeightValue.textContent = els.accuracyWeight.value;
-  els.popularityWeightValue.textContent = els.popularityWeight.value;
   updatePpControls();
 }
 
@@ -648,13 +639,7 @@ function currentRunRequest() {
     pp_dimension: els.ppDimension?.value || "country",
     pp_l: ppWeight,
     pp_target_distribution: state.targetDistribution === "catalog" ? "catalog" : "interactions",
-    pp_seed: 42,
-    intervention: {
-      label: els.interventionName.value,
-      provider_exposure_weight: Number(els.exposureWeight.value),
-      accuracy_preservation: Number(els.accuracyWeight.value),
-      popularity_dampening: Number(els.popularityWeight.value)
-    }
+    pp_seed: 42
   };
 }
 
@@ -685,9 +670,6 @@ async function importRunConfig(file) {
   if (request.pp_dimension && els.ppDimension && [...els.ppDimension.options].some((option) => option.value === request.pp_dimension)) els.ppDimension.value = request.pp_dimension;
   if (request.pp_target_distribution) state.targetDistribution = request.pp_target_distribution === "catalog" ? "catalog" : "training";
   if (request.intervention?.label) els.interventionName.value = request.intervention.label;
-  if (request.intervention?.provider_exposure_weight != null) els.exposureWeight.value = request.intervention.provider_exposure_weight;
-  if (request.intervention?.accuracy_preservation != null) els.accuracyWeight.value = request.intervention.accuracy_preservation;
-  if (request.intervention?.popularity_dampening != null) els.popularityWeight.value = request.intervention.popularity_dampening;
   if (Array.isArray(config.artistGroups)) state.groups = config.artistGroups;
   if (Array.isArray(config.userGroups)) state.userGroups = config.userGroups;
   state.focusGroupId = config.focusGroupId || state.focusGroupId;
@@ -1556,6 +1538,14 @@ function paddedZeroDomain(values, minSpan = 0.002) {
   }
   const pad = Math.max((hi - lo) * 0.16, minSpan * 0.18);
   return [lo - pad, hi + pad];
+}
+
+function paddedPositiveDomain(values, minSpan = 0.005) {
+  const finite = values.map((value) => num(value, NaN)).filter(Number.isFinite);
+  if (!finite.length) return [0, minSpan];
+  const hi = Math.max(0, d3.max(finite));
+  const paddedHi = hi + Math.max(hi * 0.12, minSpan);
+  return [0, Math.max(minSpan, paddedHi)];
 }
 
 function biasTickFormat(value) {
@@ -3419,7 +3409,7 @@ function renderArtistTrajectory(animate = false) {
   const trajectoryLabel = state.trajectoryMode === "exposure" ? "cumulative exposure share" : "cumulative exposure bias";
   const y = d3.scaleLinear()
     .domain(state.trajectoryMode === "exposure"
-      ? paddedZeroDomain(data.map(trajectoryValue), 0.005)
+      ? paddedPositiveDomain(data.map(trajectoryValue), 0.005)
       : paddedZeroDomain(data.map(trajectoryValue), 0.002))
     .nice()
     .range([frame.innerHeight, 0]);
@@ -4151,6 +4141,7 @@ function renderUserArtistExposureBars() {
     .domain([0, maxExposureShare])
     .range([1.6, Math.min(34, x.bandwidth() * 0.62, y.bandwidth() * 0.62)])
     .clamp(true);
+  const exposureRadius = (row) => exposureShareValue(row) > 0 ? radius(exposureShareValue(row)) : 0;
   const targetRadius = (row) => targetShareValue(row) > 0 ? radius(targetShareValue(row)) : 0;
 
   frame.g.append("g").attr("class", "axis")
@@ -4192,14 +4183,14 @@ function renderUserArtistExposureBars() {
     });
 
   cells.append("circle")
-    .attr("r", (d) => radius(exposureShareValue(d)))
+    .attr("r", exposureRadius)
     .attr("fill", (d) => colorForGroup(d.artistGroup))
     .attr("fill-opacity", 0.82)
     .attr("stroke", "rgba(31,37,40,0.24)")
     .attr("stroke-width", 0.8);
 
   cells.append("circle")
-    .attr("r", (d) => Math.max(1, radius(exposureShareValue(d)) - 1.2))
+    .attr("r", (d) => Math.max(0, exposureRadius(d) - 1.2))
     .attr("fill", (d) => d.userGroup.id === "all-users" ? "transparent" : `url(#${userPatternId(d.userGroup)})`)
     .attr("pointer-events", "none");
 
@@ -4344,7 +4335,9 @@ function renderUserArtistEvolution(animate = false) {
   const userEvolutionLabel = state.userEvolutionMode === "bias" ? "cumulative exposure bias" : "cumulative exposure share";
   const x = d3.scalePoint().domain(iterations).range([0, frame.innerWidth]).padding(0.45);
   const y = d3.scaleLinear()
-    .domain(paddedZeroDomain(series.flatMap((s) => s.values).map(userEvolutionValue), state.userEvolutionMode === "bias" ? 0.002 : 0.005))
+    .domain(state.userEvolutionMode === "bias"
+      ? paddedZeroDomain(series.flatMap((s) => s.values).map(userEvolutionValue), 0.002)
+      : paddedPositiveDomain(series.flatMap((s) => s.values).map(userEvolutionValue), 0.005))
     .nice()
     .range([frame.innerHeight, 0]);
   const line = d3.line()
@@ -4693,6 +4686,15 @@ function renderAfterCreatorGroupSelection() {
   });
 }
 
+function renderAfterUserGroupSelection() {
+  renderAll();
+  requestAnimationFrame(() => {
+    renderUserArtistExposureBars();
+    renderUserArtistOutcomeChart();
+    renderUserArtistEvolution();
+  });
+}
+
 function addGroupFromControls() {
   const name = els.groupName.value.trim() || `Group ${state.groups.length}`;
   const id = `g-${Date.now()}`;
@@ -4762,7 +4764,7 @@ function addUserGroupFromControls() {
   if (els.userLanguage) els.userLanguage.value = "";
   els.userGroupAgeMin.value = "";
   els.userGroupAgeMax.value = "";
-  renderAll();
+  renderAfterUserGroupSelection();
 }
 
 function addBrushedGroupFromSketch() {
@@ -4945,13 +4947,6 @@ els.sketchY?.addEventListener("change", () => {
 els.overlapMode?.addEventListener("change", () => {
   state.overlapMode = els.overlapMode.value;
   renderSetOverlap();
-});
-
-[els.exposureWeight, els.accuracyWeight, els.popularityWeight].forEach((input) => {
-  input.addEventListener("input", () => {
-    updateRangeLabels();
-    els.interventionName.value = els.interventionName.value || "Intervention";
-  });
 });
 
 els.runLoop.addEventListener("click", async () => {

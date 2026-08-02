@@ -308,10 +308,14 @@
       <aside id="runControlDrawer" class="run-control-drawer" aria-hidden="true">
         <section class="panel compact run-panel">
           <div class="panel-title">
-            <span class="title-with-icon"><svg class="panel-icon run-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5L7 4.5Z"/></svg>Run Control</span>
+            <span class="title-with-icon"><svg class="panel-icon run-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5L7 4.5Z"/></svg>Intervention</span>
             <span id="apiStatus" class="status-pill">checking backend</span>
-            <button id="closeRunControlButton" class="tiny-button" type="button" aria-label="Close run control">x</button>
+            <button id="closeRunControlButton" class="tiny-button" type="button" aria-label="Close intervention">x</button>
           </div>
+          <label>
+            Intervention label
+            <input id="interventionNameInput" type="text" value="Exposure rebalancing">
+          </label>
           <label>
             Dataset
             <select id="datasetSelect">
@@ -353,10 +357,6 @@
           <div id="artistsExcludeChips" class="artist-token-list"></div>
           <button id="clearExcludedArtistsButton" class="secondary compact-clear-button" type="button">Clear exclude</button>
           <div class="run-divider"></div>
-          <label>
-            Intervention label
-            <input id="interventionNameInput" type="text" value="Exposure rebalancing">
-          </label>
           <div class="control-grid fairness-control-grid">
             <label>
               Fairness focus
@@ -377,33 +377,6 @@
               </select>
             </label>
           </div>
-          <label>
-            Provider exposure weight
-            <div class="range-row">
-              <span>0</span>
-              <input id="exposureWeight" type="range" min="0" max="100" value="35">
-              <span>100</span>
-              <strong id="exposureWeightValue">35</strong>
-            </div>
-          </label>
-          <label>
-            Accuracy preservation
-            <div class="range-row">
-              <span>0</span>
-              <input id="accuracyWeight" type="range" min="0" max="100" value="70">
-              <span>100</span>
-              <strong id="accuracyWeightValue">70</strong>
-            </div>
-          </label>
-          <label>
-            Popularity dampening
-            <div class="range-row">
-              <span>0</span>
-              <input id="popularityWeight" type="range" min="0" max="100" value="25">
-              <span>100</span>
-              <strong id="popularityWeightValue">25</strong>
-            </div>
-          </label>
           <button id="runLoopButton" class="primary run-primary-centered">Create model run</button>
           <div class="config-action-row">
             <button id="exportConfigButton" class="secondary" type="button">Export config</button>
