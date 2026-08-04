@@ -2124,6 +2124,7 @@ function userArtistRelationWithBaseline(model, artistGroup, userGroup, iteration
     ...relation,
     artistGroup,
     targetShare: target,
+    expectedSelectedExposure: relation.totalExposure * target,
     exposureBias: relation.exposureShare - target,
     proportionalExposureBias: (relation.exposureShare - target) / Math.max(target, 0.00001),
     globalExposureBias: targetGap(artistMetric)
@@ -4193,19 +4194,17 @@ function renderUserArtistExposureBars() {
   const y = d3.scaleBand().domain(userGroups.map((group) => group.id)).range([0, frame.innerHeight]).padding(0.1);
   const exposureShareValue = (row) => num(row.exposureShare, 0);
   const targetShareValue = (row) => num(row.targetShare, 0);
-  const maxExposureShare = Math.max(0.00001, d3.max(rows, exposureShareValue) || 0);
-  const maxReferenceShare = Math.max(0.00001, d3.max(rows, (row) => Math.max(exposureShareValue(row), targetShareValue(row))) || 0);
+  const maxComparableShare = Math.max(
+    0.00001,
+    d3.max(rows, (row) => Math.max(exposureShareValue(row), targetShareValue(row))) || 0
+  );
   const maxCellRadius = Math.min(40, x.bandwidth() * 0.72, y.bandwidth() * 0.72);
-  const radius = d3.scaleLinear()
-    .domain([0, maxExposureShare])
-    .range([2.4, maxCellRadius])
-    .clamp(true);
-  const referenceRadius = d3.scaleLinear()
-    .domain([0, maxReferenceShare])
+  const radius = d3.scaleSqrt()
+    .domain([0, maxComparableShare])
     .range([2.4, maxCellRadius])
     .clamp(true);
   const exposureRadius = (row) => exposureShareValue(row) > 0 ? radius(exposureShareValue(row)) : 0;
-  const targetRadius = (row) => targetShareValue(row) > 0 ? referenceRadius(targetShareValue(row)) : 0;
+  const targetRadius = (row) => targetShareValue(row) > 0 ? radius(targetShareValue(row)) : 0;
 
   frame.g.append("g").attr("class", "axis")
     .call(d3.axisLeft(y).tickSize(0).tickFormat((id) => {
@@ -4234,7 +4233,7 @@ function renderUserArtistExposureBars() {
     .attr("transform", (d) => `translate(${x(d.artistGroup.id) + x.bandwidth() / 2},${y(d.userGroup.id) + y.bandwidth() / 2})`)
     .style("cursor", "default")
     .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
-    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artistGroup.name} x ${d.userGroup.name}</strong><br>${pct(d.exposureShare)} exposure share<br>${fmt(d.normalizedUserExposure, 4)} exposure per user<br>user-cohort target ${pct(d.targetShare)}<br>${biasTickFormat(d.exposureBias)} exposure bias<br>${d3.format("+.0%")(d.proportionalExposureBias || 0)} proportional exposure bias<br>${d3.format(",")(d.affectedUsers)} of ${d3.format(",")(d.users)} users affected`))
+    .on("mousemove", (event, d) => showTip(event, `<strong>${d.artistGroup.name} x ${d.userGroup.name}</strong><br>${pct(d.exposureShare)} cumulative exposure share<br>${fmt(d.selectedExposure, 3)} observed cumulative exposure<br>${pct(d.targetShare)} cumulative target share<br>${fmt(d.expectedSelectedExposure, 3)} expected cumulative exposure<br>${fmt(d.normalizedUserExposure, 4)} exposure per user<br>${biasTickFormat(d.exposureBias)} exposure bias<br>${d3.format("+.0%")(d.proportionalExposureBias || 0)} proportional exposure bias<br>${d3.format(",")(d.affectedUsers)} of ${d3.format(",")(d.users)} users affected`))
     .on("mouseleave", () => {
       hideTip();
       clearHover();
