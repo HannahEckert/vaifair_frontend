@@ -4257,9 +4257,8 @@ function renderUserArtistExposureBars() {
     .attr("r", targetRadius)
     .attr("fill", "none")
     .attr("stroke", colors.ink)
-    .attr("stroke-opacity", 0.52)
-    .attr("stroke-dasharray", "2.5 2.5")
-    .attr("stroke-width", 1)
+    .attr("stroke-opacity", 0.95)
+    .attr("stroke-width", 1.8)
     .attr("pointer-events", "none");
 }
 
