@@ -4162,10 +4162,11 @@ function renderFocusedArtistGroupPrompt(selector) {
   if (node) node.innerHTML = `<div class="empty-state">Select or create a creator group above to inspect its exposure across user groups.</div>`;
 }
 
-function pairwiseArtistUserRows(model, iteration = latestIteration(model)) {
-  const userGroups = state.userGroups.filter((group) => rowsForUserGroup(model, group).length > 0);
-  return state.groups.filter((group) => artistRowsForGroup(model, group).length > 0).flatMap((artistGroup) => {
-    return userGroups.map((userGroup) => ({
+function pairwiseArtistUserRows(model, iteration = latestIteration(model), artistGroups = null, userGroups = null) {
+  const matrixArtistGroups = artistGroups || state.groups.filter((group) => artistRowsForGroup(model, group).length > 0);
+  const matrixUserGroups = userGroups || state.userGroups.filter((group) => rowsForUserGroup(model, group).length > 0);
+  return matrixArtistGroups.flatMap((artistGroup) => {
+    return matrixUserGroups.map((userGroup) => ({
       artistGroup,
       userGroup,
       ...cumulativeUserArtistRelationWithBaseline(model, artistGroup, userGroup, iteration)
@@ -4178,11 +4179,11 @@ function renderUserArtistExposureBars() {
   const iteration = latestIteration(model);
   const node = document.querySelector("#userArtistExposureChart");
   if (!node) return;
-  const artistGroups = state.groups.filter((group) => group.id !== "all" && artistRowsForGroup(model, group).length > 0);
-  const userGroups = state.userGroups.filter((group) => group.id !== "all-users" && rowsForUserGroup(model, group).length > 0);
+  const artistGroups = state.groups.filter((group) => group.id !== "all");
+  const userGroups = state.userGroups.filter((group) => group.id !== "all-users");
   const artistGroupIds = new Set(artistGroups.map((group) => group.id));
   const userGroupIds = new Set(userGroups.map((group) => group.id));
-  const rows = pairwiseArtistUserRows(model, iteration)
+  const rows = pairwiseArtistUserRows(model, iteration, artistGroups, userGroups)
     .filter((row) => artistGroupIds.has(row.artistGroup.id) && userGroupIds.has(row.userGroup.id));
   if (!rows.length) {
     node.innerHTML = `<div class="empty-state">Create creator and user groups to compare exposure between cohorts.</div>`;
