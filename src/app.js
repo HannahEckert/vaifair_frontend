@@ -634,6 +634,7 @@ function openArtistContextMenu(event, artists) {
 
 function currentRunRequest() {
   const ppWeight = Number(els.ppWeight?.value || 0);
+  const interventionLabel = (els.interventionName?.value || "").trim() || "Intervention";
   return {
     n: Number(els.runs.value),
     dataset: els.dataset.value,
@@ -645,7 +646,10 @@ function currentRunRequest() {
     pp_dimension: els.ppDimension?.value || "country",
     pp_l: ppWeight,
     pp_target_distribution: state.targetDistribution === "catalog" ? "catalog" : "interactions",
-    pp_seed: 42
+    pp_seed: 42,
+    intervention: {
+      label: interventionLabel
+    }
   };
 }
 
@@ -4189,16 +4193,19 @@ function renderUserArtistExposureBars() {
   const y = d3.scaleBand().domain(userGroups.map((group) => group.id)).range([0, frame.innerHeight]).padding(0.1);
   const exposureShareValue = (row) => num(row.exposureShare, 0);
   const targetShareValue = (row) => num(row.targetShare, 0);
-  const maxExposureShare = Math.max(
-    0.00001,
-    d3.max(rows, (row) => Math.max(exposureShareValue(row), targetShareValue(row))) || 0
-  );
+  const maxExposureShare = Math.max(0.00001, d3.max(rows, exposureShareValue) || 0);
+  const maxReferenceShare = Math.max(0.00001, d3.max(rows, (row) => Math.max(exposureShareValue(row), targetShareValue(row))) || 0);
+  const maxCellRadius = Math.min(40, x.bandwidth() * 0.72, y.bandwidth() * 0.72);
   const radius = d3.scaleLinear()
     .domain([0, maxExposureShare])
-    .range([1.6, Math.min(34, x.bandwidth() * 0.62, y.bandwidth() * 0.62)])
+    .range([2.4, maxCellRadius])
+    .clamp(true);
+  const referenceRadius = d3.scaleLinear()
+    .domain([0, maxReferenceShare])
+    .range([2.4, maxCellRadius])
     .clamp(true);
   const exposureRadius = (row) => exposureShareValue(row) > 0 ? radius(exposureShareValue(row)) : 0;
-  const targetRadius = (row) => targetShareValue(row) > 0 ? radius(targetShareValue(row)) : 0;
+  const targetRadius = (row) => targetShareValue(row) > 0 ? referenceRadius(targetShareValue(row)) : 0;
 
   frame.g.append("g").attr("class", "axis")
     .call(d3.axisLeft(y).tickSize(0).tickFormat((id) => {
@@ -4225,12 +4232,7 @@ function renderUserArtistExposureBars() {
     .attr("data-user-group-id", (d) => d.userGroup.id)
     .attr("data-base-opacity", 1)
     .attr("transform", (d) => `translate(${x(d.artistGroup.id) + x.bandwidth() / 2},${y(d.userGroup.id) + y.bandwidth() / 2})`)
-    .style("cursor", "pointer")
-    .on("click", (_, d) => {
-      state.focusGroupId = d.artistGroup.id;
-      state.focusUserGroupId = d.userGroup.id;
-      renderAll();
-    })
+    .style("cursor", "default")
     .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
     .on("mousemove", (event, d) => showTip(event, `<strong>${d.artistGroup.name} x ${d.userGroup.name}</strong><br>${pct(d.exposureShare)} exposure share<br>${fmt(d.normalizedUserExposure, 4)} exposure per user<br>user-cohort target ${pct(d.targetShare)}<br>${biasTickFormat(d.exposureBias)} exposure bias<br>${d3.format("+.0%")(d.proportionalExposureBias || 0)} proportional exposure bias<br>${d3.format(",")(d.affectedUsers)} of ${d3.format(",")(d.users)} users affected`))
     .on("mouseleave", () => {
@@ -4242,8 +4244,9 @@ function renderUserArtistExposureBars() {
     .attr("r", exposureRadius)
     .attr("fill", (d) => colorForGroup(d.artistGroup))
     .attr("fill-opacity", 0.82)
-    .attr("stroke", "rgba(31,37,40,0.24)")
-    .attr("stroke-width", 0.8);
+    .attr("stroke", colors.ink)
+    .attr("stroke-opacity", 0.72)
+    .attr("stroke-width", 1.1);
 
   cells.append("circle")
     .attr("r", (d) => Math.max(0, exposureRadius(d) - 1.2))
@@ -4254,8 +4257,9 @@ function renderUserArtistExposureBars() {
     .attr("r", targetRadius)
     .attr("fill", "none")
     .attr("stroke", colors.ink)
-    .attr("stroke-opacity", 0.92)
-    .attr("stroke-width", (d) => d.artistGroup.id === state.focusGroupId && d.userGroup.id === state.focusUserGroupId ? 2.4 : 1.4)
+    .attr("stroke-opacity", 0.52)
+    .attr("stroke-dasharray", "2.5 2.5")
+    .attr("stroke-width", 1)
     .attr("pointer-events", "none");
 }
 
@@ -4333,10 +4337,6 @@ function renderUserArtistOutcomeChart() {
     .attr("fill-opacity", 0.92)
     .attr("stroke", (d) => d.group.id === state.focusUserGroupId ? colors.ink : strokeForUserGroup(d.group))
     .attr("stroke-width", (d) => d.group.id === state.focusUserGroupId ? 2 : 1)
-    .on("click", (_, d) => {
-      state.focusUserGroupId = state.focusUserGroupId === d.group.id ? "all-users" : d.group.id;
-      renderAll();
-    })
     .on("mouseenter", (_, d) => setHoverArtistUserPair(focusGroup().id, d.group.id))
     .on("mousemove", (event, d) => showTip(event, `<strong>${d.group.name}</strong><br>${xAxis.label}: ${xAxis.format(xValue(d))}<br>${yAxis.label}: ${yAxis.format(yValue(d))}<br>${pct(d.exposureShare)} exposure share<br>${pct(d.longTailRatio)} long-tail ratio<br>${d3.format(",")(d.users)} users`))
     .on("mouseleave", () => {
@@ -4362,8 +4362,8 @@ function renderUserArtistEvolution(animate = false) {
   const duration = motionDuration(animate);
   const previousSnapshot = chartMotionSnapshots.get("userArtistEvolution");
   const iterations = currentIterations(model);
-  const selectedArtistGroup = focusGroup();
-  const artistGroups = artistRowsForGroup(model, selectedArtistGroup).length > 0 ? [selectedArtistGroup] : [];
+  const customArtistGroups = state.groups.filter((group) => group.id !== "all" && artistRowsForGroup(model, group).length > 0);
+  const artistGroups = customArtistGroups;
   const customUserGroups = state.userGroups.filter((group) => group.id !== "all-users" && rowsForUserGroup(model, group).length > 0);
   const userGroups = customUserGroups.length
     ? customUserGroups
@@ -4391,7 +4391,7 @@ function renderUserArtistEvolution(animate = false) {
   const userEvolutionLabel = state.userEvolutionMode === "bias" ? "proportional cumulative exposure gap" : "cumulative exposure share";
   const userEvolutionValues = series.flatMap((s) => s.values).map(userEvolutionValue);
   const userEvolutionDomain = state.userEvolutionMode === "bias"
-    ? paddedZeroDomain(userEvolutionValues, 0.08)
+    ? paddedZeroDomain(userEvolutionValues, 0.01)
     : paddedExtentDomain(userEvolutionValues, 0.01, { min: 0, max: 1 });
   const x = d3.scalePoint().domain(iterations).range([0, frame.innerWidth]).padding(0.45);
   const y = d3.scaleLinear()
@@ -4464,14 +4464,14 @@ function renderUserArtistEvolution(animate = false) {
     .attr("data-linked", "true")
     .attr("data-group-id", (d) => d.artistGroup.id)
     .attr("data-user-group-id", (d) => d.userGroup.id)
-    .attr("data-base-opacity", (d) => d.artistGroup.id === state.focusGroupId || d.userGroup.id === state.focusUserGroupId ? 0.9 : 0.42)
+    .attr("data-base-opacity", 0.68)
     .attr("fill", "none")
     .attr("stroke", (d) => duration ? (previousSnapshot?.get(d.id)?.color || colorForGroup(d.artistGroup)) : colorForGroup(d.artistGroup))
-    .attr("stroke-width", (d) => d.artistGroup.id === state.focusGroupId && d.userGroup.id === state.focusUserGroupId ? 3.1 : 1.6)
-    .attr("stroke-opacity", (d) => d.artistGroup.id === state.focusGroupId || d.userGroup.id === state.focusUserGroupId ? 0.9 : 0.42)
+    .attr("stroke-width", 1.7)
+    .attr("stroke-opacity", 0.68)
     .attr("stroke-dasharray", (d) => userLineDash(d.userGroup))
     .attr("pointer-events", "stroke")
-    .style("cursor", "pointer")
+    .style("cursor", "default")
     .attr("d", (d) => duration && previousSnapshot?.has(d.id) ? previousLine(d.id)(d.values) : line(d.values))
     .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
     .on("mousemove", (event, d) => {
@@ -4487,7 +4487,7 @@ function renderUserArtistEvolution(animate = false) {
       .transition()
       .duration(duration)
       .ease(d3.easeCubicOut)
-      .attr("stroke-opacity", (d) => d.artistGroup.id === state.focusGroupId || d.userGroup.id === state.focusUserGroupId ? 0.9 : 0.42)
+      .attr("stroke-opacity", 0.68)
       .attr("stroke", (d) => colorForGroup(d.artistGroup))
       .attr("d", (d) => line(d.values));
   }
@@ -4505,14 +4505,8 @@ function renderUserArtistEvolution(animate = false) {
     .attr("r", (d) => duration ? (previousMotionPoint(previousSnapshot, `${d.artistGroup.id}--${d.userGroup.id}`, d.iteration)?.r ?? 3.2) : (pointRadius(d.exposureShare) + (d.iteration === latestIteration(model) ? 0.8 : 0)))
     .attr("fill", (d) => duration ? (previousMotionPoint(previousSnapshot, `${d.artistGroup.id}--${d.userGroup.id}`, d.iteration)?.color || colorForGroup(d.artistGroup)) : colorForGroup(d.artistGroup))
     .attr("fill-opacity", 0.82)
-    .attr("stroke", (d) => d.userGroup.id === state.focusUserGroupId && d.artistGroup.id === state.focusGroupId ? colors.ink : "rgba(31,37,40,0.36)")
-    .attr("stroke-width", (d) => d.userGroup.id === state.focusUserGroupId && d.artistGroup.id === state.focusGroupId ? 1.7 : 0.8)
-    .on("click", (_, d) => {
-      state.selectedIteration = d.iteration;
-      state.focusGroupId = d.artistGroup.id;
-      state.focusUserGroupId = d.userGroup.id;
-      renderAll();
-    })
+    .attr("stroke", "rgba(31,37,40,0.36)")
+    .attr("stroke-width", 0.8)
     .on("mouseenter", (_, d) => setHoverArtistUserPair(d.artistGroup.id, d.userGroup.id))
     .on("mousemove", (event, d) => showTip(event, `<strong>${d.userGroup.name}</strong><br>Creator group: ${d.artistGroup.name}<br>User cohort: ${d.userGroup.name}<br>${d.users} users; user-cohort target ${pct(d.targetShare)}<br>Iteration: ${d.iteration}<br>${d.cumulativeIterations} iterations accumulated<br>${userEvolutionFormat(userEvolutionValue(d))} ${userEvolutionLabel}<br>${pct(d.exposureShare)} cumulative exposure`))
     .on("mouseleave", () => {
@@ -4593,7 +4587,7 @@ function addArtistGroupFromCell(cell) {
 function createPendingModelTab(request) {
   state.pendingRunCounter += 1;
   const id = `pending-run-${Date.now()}-${state.pendingRunCounter}`;
-  const label = `${request.model || "Model"} intervention`;
+  const label = request.intervention?.label || `${request.model || "Model"} intervention`;
   const pendingModel = {
     id,
     label,
@@ -5026,9 +5020,10 @@ els.runLoop.addEventListener("click", async () => {
     });
     if (payload.models) {
       const previousModels = rawArray(state.experiment?.models);
+      const interventionLabel = request.intervention?.label || `${request.model || "Model"} intervention`;
       state.experiment = payload.models.length === 1
-        ? { ...payload, models: [...previousModels, { ...payload.models[0], loadedAt: new Date().toISOString() }] }
-        : payload;
+        ? { ...payload, models: [...previousModels, { ...payload.models[0], runName: interventionLabel, label: interventionLabel, intervention: request.intervention, loadedAt: new Date().toISOString() }] }
+        : { ...payload, models: payload.models.map((model, index) => ({ ...model, runName: model.runName || model.label || (index === payload.models.length - 1 ? interventionLabel : undefined), intervention: model.intervention || request.intervention })) };
     } else {
       state.experiment = await VistaApi.loadExperiment(els.dataset.value);
     }
