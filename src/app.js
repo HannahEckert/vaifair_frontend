@@ -4198,7 +4198,7 @@ function renderUserArtistExposureBars() {
     0.00001,
     d3.max(rows, (row) => Math.max(exposureShareValue(row), targetShareValue(row))) || 0
   );
-  const maxCellRadius = Math.min(40, x.bandwidth() * 0.72, y.bandwidth() * 0.72);
+  const maxCellRadius = Math.min(34, x.bandwidth() * 0.44, y.bandwidth() * 0.44);
   const radius = d3.scaleSqrt()
     .domain([0, maxComparableShare])
     .range([2.4, maxCellRadius])
