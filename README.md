@@ -1,3 +1,5 @@
+Complete code by Raphael Buchmüller. 
+
 # VAIFAIR Model Run Studio
 
 Frontend-only D3 interface for visual analysis of recommender model runs and custom intersectional groups.
